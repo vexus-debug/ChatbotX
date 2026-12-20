@@ -49,6 +49,12 @@ export const failureException = (
         "aiRateLimited",
         429,
       )
+    case "creditsExhausted":
+      return new ChatbotXException(
+        "No AI credits left.",
+        "aiPlatformCreditsExhausted",
+        402,
+      )
     case "integrationUnavailable":
       return new ChatbotXException(
         "The AI integration was refused: it is missing or disabled, its key is invalid, or its account has no credit or reached a spend limit. Check it in Integrations.",

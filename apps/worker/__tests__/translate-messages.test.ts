@@ -567,6 +567,35 @@ describe("handleTranslateMessages", () => {
       })
     })
 
+    test("Platform stops at exhaustion and preserves the first paid batch", async () => {
+      mocks.getSettings.mockResolvedValue({
+        enabled: true,
+        enabledAt: ENABLED_AT,
+        modelConfig: { kind: "aiPlatform", model: "" },
+      })
+      const ids = Array.from({ length: 22 }, (_, i) => ({
+        id: `m${i + 2}`,
+        createdAt: T2,
+      }))
+      mocks.translateBatch
+        .mockImplementationOnce(async (props: { items: { id: string }[] }) =>
+          props.items.map((item) => translated(item.id)),
+        )
+        .mockRejectedValueOnce(
+          new TranslationProviderError("creditsExhausted", null),
+        )
+
+      await expect(run(ids)).rejects.toThrow("creditsExhausted")
+      expect(mocks.translateBatch).toHaveBeenCalledTimes(2)
+      const items = appliedItems()
+      expect(items.filter((item) => item.kind === "translated")).toHaveLength(
+        10,
+      )
+      expect(
+        items.filter((item) => item.failureCode === "creditsExhausted"),
+      ).toHaveLength(12)
+    })
+
     test("a failing batch keeps what the other batch stored and fails only its own", async () => {
       const ids = Array.from({ length: 12 }, (_, i) => ({
         id: `m${i + 1}`,

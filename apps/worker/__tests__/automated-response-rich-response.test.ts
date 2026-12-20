@@ -118,7 +118,18 @@ vi.mock("@chatbotx.io/ai/server", () => ({
   normalizeMcpContent: vi.fn((c: unknown) => c),
 }))
 
+const platform = vi.hoisted(() => ({
+  create: vi.fn(),
+  findWorkspace: vi.fn().mockResolvedValue({
+    aiPlatformEnabled: false,
+    aiPlatformAutoReply: false,
+  }),
+}))
+vi.mock("@chatbotx.io/ai/platform", () => ({
+  createPlatformLanguageModel: platform.create,
+}))
 vi.mock("@chatbotx.io/business", () => ({
+  workspaceService: { findById: platform.findWorkspace },
   integrationOpenaiCompatibleService: {
     findByWorkspaceIdAndId: findOpenaiCompatibleMock,
   },
@@ -317,6 +328,73 @@ describe("replyByAI — rich mode routing", () => {
     vi.mocked(streamText).mockClear()
   })
 
+  test("an old agent follows the current chat default on each workspace reply", async () => {
+    const aiAgent = makeAIAgent({ isRichResponse: false })
+    state.aiResponseText = "Hello"
+    for (const modelId of ["first", "second"]) {
+      platform.findWorkspace.mockResolvedValueOnce({
+        aiPlatformEnabled: true,
+        aiPlatformAutoReply: true,
+      })
+      platform.create.mockResolvedValueOnce({
+        model: { modelId },
+        provider: "openai",
+        modelId,
+      })
+      await expect(replyByAI({ ...baseProps, aiAgent })).resolves.toMatchObject(
+        {
+          provider: "aiPlatform",
+          modelId,
+          responded: true,
+        },
+      )
+      expect(platform.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ workspaceId: "ws-1", modelId: "" }),
+      )
+    }
+    expect(getAIIntegrationInDBMock).not.toHaveBeenCalled()
+    expect(aiAgent.models).toEqual([{ provider: "openai", model: "gpt-4o" }])
+    await expect(replyByAI({ ...baseProps, aiAgent })).resolves.toMatchObject({
+      provider: "openai",
+      modelId: "gpt-4o",
+    })
+    expect(streamText).toHaveBeenCalledTimes(3)
+  })
+
+  test("two stale Platform aliases that resolve to the same model only call it once before BYOK", async () => {
+    platform.findWorkspace.mockResolvedValueOnce({
+      aiPlatformEnabled: true,
+      aiPlatformAutoReply: true,
+    })
+    platform.create.mockResolvedValue({
+      model: { modelId: "default" },
+      provider: "openai",
+      modelId: "default",
+    })
+    const aiAgent = makeAIAgent({
+      isRichResponse: false,
+      models: [
+        { provider: "openai", model: "byok" },
+        { kind: "aiPlatform", model: "gone" },
+        { kind: "aiPlatform", model: "" },
+      ],
+    })
+    state.aiResponseText = "BYOK"
+    vi.mocked(streamText).mockRejectedValueOnce(
+      new Error("provider unavailable"),
+    )
+    await expect(replyByAI({ ...baseProps, aiAgent })).resolves.toMatchObject({
+      provider: "openai",
+      modelId: "byok",
+    })
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(streamText).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ model: { modelId: "default" } }),
+    )
+    expect(getAIIntegrationInDBMock).toHaveBeenCalledOnce()
+  })
+
   test("rich mode appends strict JSON contract with quick reply example", async () => {
     state.aiResponseText = JSON.stringify({
       messages: [{ message: { text: "Hello!" } }],
@@ -380,6 +458,27 @@ describe("replyByAI — rich mode routing", () => {
     expect(executeRichActionsMock).toHaveBeenCalledOnce()
     expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
     expect(appendHistoryMock).toHaveBeenCalledOnce()
+  })
+
+  test("a late failure after dispatch cannot replay the reply on a second provider", async () => {
+    state.aiResponseText = JSON.stringify({
+      messages: [{ message: { text: "Hello!" } }],
+      actions: [],
+    })
+    appendHistoryMock.mockRejectedValueOnce(new Error("history unavailable"))
+    await expect(
+      replyByAI({
+        ...baseProps,
+        aiAgent: makeAIAgent({
+          models: [
+            { provider: "openai", model: "first" },
+            { provider: "gemini", model: "second" },
+          ],
+        }),
+      }),
+    ).rejects.toThrow("history unavailable")
+    expect(sendRichMessagesMock).toHaveBeenCalledOnce()
+    expect(streamText).toHaveBeenCalledOnce()
   })
 
   test("plain_text AI response → sendMessageAndWait called, responded: true", async () => {

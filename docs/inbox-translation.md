@@ -15,7 +15,7 @@ Out of scope in v1: automatic translation on receive, background translation of 
 
 ## Switches
 
-1. **Workspace setting** (`InboxTranslationSettings`, Settings → General → "Inbox translation"). Admin only. Needs a connected, enabled AI integration and a model. The workspace pays with its own AI key, and customer chat text is sent to that provider: the card says so.
+1. **Workspace setting** (`InboxTranslationSettings`, Settings → General → "Inbox translation"). Admin only. Choose a connected integration or AI Platform (`{"kind":"aiPlatform","model":""}` for default chat, or set a model ID). The chosen provider receives chat text. Tests, previews, on-view translations of older messages and sends can use AI credits. An approved translation for the same target language can be reused without another call. When credits run out, retry after topping up.
 2. **Per conversation** (`Conversation.additionalAttributes.translation`): `enabledOverride` (`false` turns it off for this conversation, `true` turns it on in the Inbox while the bot is on duty, see below) and `language`. A conversation can opt out but cannot opt in on a workspace that has it off.
 
 `status` in the settings resource is `active`, `needsReconfiguration` (the integration was removed or disabled, no foreign key, revalidated on every call) or `disabled`.

@@ -88,6 +88,12 @@ vi.mock("@chatbotx.io/ai/server", () => ({
 }))
 
 vi.mock("@chatbotx.io/business", () => ({
+  workspaceService: {
+    findById: vi.fn().mockResolvedValue({
+      aiPlatformEnabled: false,
+      aiPlatformAutoReply: false,
+    }),
+  },
   integrationOpenaiCompatibleService: {
     findByWorkspaceIdAndId: vi.fn(),
   },

@@ -27,6 +27,7 @@ type HandleRichAIReplyOptions = {
   props: ReplyByAIProps
   provider: ReplyAIProvider
   startTime: number
+  onDispatch: () => void
   textStream: AsyncIterable<string>
 }
 
@@ -37,6 +38,7 @@ export async function handleRichAIReply({
   props,
   provider,
   startTime,
+  onDispatch,
   textStream,
 }: HandleRichAIReplyOptions): Promise<null | ReplyByAIExecutionResult> {
   const { conversation } = props
@@ -72,7 +74,7 @@ export async function handleRichAIReply({
 
   if (directSendTracker.sent) {
     if (directSendTracker.sentText) {
-      await appendAssistantHistory(conversation.id, directSendTracker.sentText)
+      await appendAssistantHistory(props, directSendTracker.sentText)
     }
     return buildSuccessResult({ buildToolStats, modelId, provider })
   }
@@ -101,8 +103,9 @@ export async function handleRichAIReply({
 
     if (parseResult.reason === "plain_text" && parseResult.text.trim()) {
       const trimmedText = parseResult.text.trim()
+      onDispatch()
       await sendMessageAndWait(conversation.id, trimmedText, trackingContext)
-      await appendAssistantHistory(conversation.id, trimmedText)
+      await appendAssistantHistory(props, trimmedText)
       return buildSuccessResult({ buildToolStats, modelId, provider })
     }
 
@@ -122,6 +125,8 @@ export async function handleRichAIReply({
     flowContextId,
   }
 
+  // A late failure may follow a successful enqueue or action.
+  onDispatch()
   const messageResult =
     richResponse.messages.length > 0
       ? await sendRichMessages(richResponse.messages, context, trackingContext)
@@ -172,17 +177,18 @@ export async function handleRichAIReply({
     })
   }
 
-  await appendAssistantHistory(conversation.id, fullText)
+  await appendAssistantHistory(props, fullText)
 
   return buildSuccessResult({ buildToolStats, modelId, provider })
 }
 
 async function appendAssistantHistory(
-  conversationId: string,
+  props: ReplyByAIProps,
   content: string,
 ): Promise<void> {
   await aiContextService.appendHistory({
-    conversationId,
+    conversationId: props.conversation.id,
+    agentId: props.aiAgent.id,
     newMessages: [
       {
         message: { role: "assistant", content },

@@ -49,6 +49,7 @@ import {
   type ToolSet,
 } from "ai"
 import { normalizeError } from "universal-error-normalizer"
+import { autoReplyModels } from "../../../lib/ai/auto-reply-models"
 import {
   createReplyModel,
   getProviderName,
@@ -66,6 +67,7 @@ import {
   type AgentToolStats,
   createAgentToolStatsCollector,
 } from "../shared/agent-tool-stats"
+import { aiPlatformStreamOnError } from "../shared/ai-platform-refusal"
 import { logProviderAttempt } from "../shared/provider-attempt-logger"
 import { createMcpTokenResolver } from "../shared/resolve-mcp-token"
 import { resolveAdContextPrompt } from "./ad-context"
@@ -120,9 +122,13 @@ export async function replyByAI(
   props: ReplyByAIProps,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { aiAgent, conversation } = props
-  const providers = aiAgent.models as AIAgentProviderModels
+  const providers = await autoReplyModels(
+    conversation.workspaceId,
+    aiAgent.models as AIAgentProviderModels,
+  )
 
   const controller = new AbortController()
+  const attemptedModels = new Set<string>()
   const executedRuleIds = new Set<string>()
   const timeoutId = setTimeout(() => controller.abort(), aiTimeouts.aiTotal)
 
@@ -134,6 +140,7 @@ export async function replyByAI(
         providerInfo,
         controller.signal,
         executedRuleIds,
+        attemptedModels,
       )
       const durationMs = Date.now() - attemptStartedAt
       // A `null` result can also mean the provider was intentionally skipped
@@ -248,7 +255,10 @@ export async function generateAIReplyText(
   props: GenerateAIReplyProps,
 ): Promise<GeneratedAIReply | null> {
   const { conversation, contactInbox, messages, aiAgent } = props
-  const providers = aiAgent.models as AIAgentProviderModels
+  const providers = await autoReplyModels(
+    conversation.workspaceId,
+    aiAgent.models as AIAgentProviderModels,
+  )
 
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), aiTimeouts.aiTotal)
@@ -268,8 +278,10 @@ export async function generateAIReplyText(
     const guardedSystemPrompt =
       buildGenerateOnlyGuardedSystemPrompt(systemPrompt)
 
+    const attemptedModels = new Set<string>()
     for (const providerInfo of providers) {
       const modelConfig = await createReplyModel({
+        attemptedModels,
         workspaceId: conversation.workspaceId,
         providerInfo,
       })
@@ -294,6 +306,13 @@ export async function generateAIReplyText(
           chunkMs: aiTimeouts.aiChunk,
         },
         abortSignal: controller.signal,
+        onError: aiPlatformStreamOnError({
+          conversation,
+          contactInbox,
+          agentId: aiAgent.id,
+          provider,
+          modelId: modelConfig.modelId ?? providerInfo.model,
+        }),
       })
 
       const { fullText } = await processStreamingText(
@@ -306,7 +325,7 @@ export async function generateAIReplyText(
         logger.error(
           {
             provider,
-            modelId: providerInfo.model,
+            modelId: modelConfig.modelId ?? providerInfo.model,
             conversationId: conversation.id,
             err: normalizeError(streamError),
           },
@@ -320,7 +339,7 @@ export async function generateAIReplyText(
         return {
           text,
           provider,
-          modelId: providerInfo.model,
+          modelId: modelConfig.modelId ?? providerInfo.model,
         }
       }
     }
@@ -707,14 +726,16 @@ async function runAIReply(
   providerInfo: AIAgentModelConfig,
   abortSignal: AbortSignal,
   executedRuleIds: Set<string>,
+  attemptedModels: Set<string>,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { conversation, messages, aiAgent } = props
   const provider = getProviderName(providerInfo)
   let cleanup: (() => Promise<void>) | undefined
+  let committed = false
 
   try {
-    const selectedModelId = providerInfo.model
     const modelConfig = await createReplyModel({
+      attemptedModels,
       workspaceId: conversation.workspaceId,
       providerInfo,
     })
@@ -722,6 +743,7 @@ async function runAIReply(
     if (!modelConfig) {
       return null
     }
+    const selectedModelId = modelConfig.modelId ?? providerInfo.model
 
     const startTime = Date.now()
 
@@ -897,7 +919,17 @@ async function runAIReply(
         chunkMs: aiTimeouts.aiChunk,
       },
       onStepEnd: toolStatsCollector.onStepEnd,
+      onToolExecutionStart: () => {
+        committed = true
+      },
       onToolExecutionEnd: toolStatsCollector.onToolExecutionEnd,
+      onError: aiPlatformStreamOnError({
+        conversation,
+        contactInbox: props.contactInbox,
+        agentId: aiAgent.id,
+        provider,
+        modelId: selectedModelId,
+      }),
       abortSignal,
     })
 
@@ -930,8 +962,12 @@ async function runAIReply(
     }
 
     if (richModeEnabled) {
+      const toolStarted = committed
       const richResult = await handleRichAIReply({
         props,
+        onDispatch: () => {
+          committed = true
+        },
         // Rich mode parses one JSON document: drop prose written before a tool
         // call (`textStream` would glue it to the JSON and fail the parse).
         textStream: toFinalStepTextStream(result.stream),
@@ -942,6 +978,9 @@ async function runAIReply(
         buildToolStats,
       })
       logActionToolSelection()
+      if (!richResult && toolStarted) {
+        throw new Error("AI tool executed without a usable rich response")
+      }
       return richResult
     }
 
@@ -967,6 +1006,7 @@ async function runAIReply(
           return
         }
         for (const part of parts) {
+          committed = true
           await sendMessageAndWait(
             conversation.id,
             part,
@@ -986,12 +1026,16 @@ async function runAIReply(
         },
         "[automated-response] processStreamingText threw error",
       )
+      if (committed) {
+        throw streamError
+      }
       return { messageCount: 0, fullText: "" }
     })
 
     if (directSendTracker.sent) {
       if (directSendTracker.sentText) {
         await aiContextService.appendHistory({
+          agentId: aiAgent.id,
           conversationId: conversation.id,
           newMessages: [
             {
@@ -1015,6 +1059,7 @@ async function runAIReply(
 
     if (messageCount > 0 && fullText) {
       await aiContextService.appendHistory({
+        agentId: aiAgent.id,
         conversationId: conversation.id,
         newMessages: [
           {
@@ -1119,6 +1164,9 @@ async function runAIReply(
       },
       "[automated-response] runAIReply failed",
     )
+    if (committed) {
+      throw error
+    }
     return null
   } finally {
     try {

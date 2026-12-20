@@ -6,6 +6,12 @@ const mocks = vi.hoisted(() => ({
 }))
 
 /** An in-memory stand-in for the Redis calls the guard makes. */
+vi.mock("../src/ai-platform/workspace-service", () => ({
+  aiPlatformWorkspaceService: { getStatus: vi.fn() },
+}))
+vi.mock("../src/workspace/service", () => ({
+  workspaceService: { findById: vi.fn() },
+}))
 vi.mock("@chatbotx.io/redis", async () => ({
   ...(await import("./helpers/post-ai-redis")).fakePostAiRedis(mocks.store),
   invalidateCacheByTags: vi.fn(),

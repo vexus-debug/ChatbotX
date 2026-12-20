@@ -41,6 +41,12 @@ const tryAcquireMock = vi.hoisted(() =>
 const releaseMock = vi.hoisted(() => vi.fn(async () => undefined))
 
 vi.mock("@chatbotx.io/business", () => ({
+  workspaceService: {
+    findById: vi.fn().mockResolvedValue({
+      aiPlatformEnabled: false,
+      aiPlatformAutoReply: false,
+    }),
+  },
   flowService: { findBy: findByFlowMock },
   integrationOpenaiCompatibleService: {
     findByWorkspaceIdAndId: vi.fn(),

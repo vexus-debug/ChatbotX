@@ -6,6 +6,7 @@ import {
   workspaceMemberService,
   workspaceService,
 } from "@chatbotx.io/business"
+import { aiPlatformWorkspaceService } from "@chatbotx.io/business/ai-platform"
 import { isWorkspaceAdminMember } from "@chatbotx.io/business/workspace-member/predicates"
 import { getIdFromParams } from "@chatbotx.io/utils"
 import { notFound } from "next/navigation"
@@ -37,6 +38,7 @@ export default async function AIAgentsPage(props: AIAgentsPageProps) {
       ...listAIAgentsRequest.parse(searchParams),
     }),
     listIntegrationOpenaiCompatible({ workspaceId }),
+    aiPlatformWorkspaceService.getStatus({ workspaceId }),
     workspaceService.findById({ id: workspaceId }),
     Promise.all([
       flowService.listPublishedOptions({ workspaceId }),

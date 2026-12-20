@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   findFileOrFail: vi.fn(),
   loggerWarn: vi.fn(),
   loggerInfo: vi.fn(),
-  markChunked: vi.fn(),
+
   markProcessingRunStarted: vi.fn(),
   markProcessingRunSucceeded: vi.fn(),
   reconcilePendingChunks: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock("@chatbotx.io/database/repositories", () => ({
 
 vi.mock("@chatbotx.io/business", () => ({
   aiFileService: {
-    markChunked: mocks.markChunked,
+    reconcilePendingChunks: mocks.reconcilePendingChunks,
     markProcessingRunStarted: mocks.markProcessingRunStarted,
     markProcessingRunSucceeded: mocks.markProcessingRunSucceeded,
     refreshProcessingRunLease: mocks.refreshProcessingRunLease,
@@ -176,7 +176,7 @@ describe("processAIFile", () => {
     await processAIFile({ aiFileId: "ai-file-1" })
 
     expect(mocks.reconcilePendingChunks).toHaveBeenCalled()
-    expect(mocks.markChunked).toHaveBeenCalledWith(
+    expect(mocks.reconcilePendingChunks).toHaveBeenCalledWith(
       expect.objectContaining({
         chunking: expect.objectContaining({ strategy: "prose", chunkCount: 1 }),
       }),
@@ -260,9 +260,8 @@ describe("processAIFile", () => {
       order(mocks.reconcilePendingChunks)[0] as number,
     )
     expect(order(mocks.reconcilePendingChunks)[0]).toBeLessThan(
-      order(mocks.markChunked)[0] as number,
+      secondLease as number,
     )
-    expect(order(mocks.markChunked)[0]).toBeLessThan(secondLease as number)
     expect(secondLease).toBeLessThan(order(mocks.addBulk)[0] as number)
     expect(order(mocks.addBulk)[0]).toBeLessThan(
       order(mocks.markProcessingRunSucceeded)[0] as number,
@@ -300,7 +299,7 @@ describe("processAIFile", () => {
 
     await processAIFile({ aiFileId: "ai-file-1", runId: "run-1" })
 
-    expect(mocks.markChunked).not.toHaveBeenCalled()
+    expect(mocks.reconcilePendingChunks).not.toHaveBeenCalled()
   })
 
   test.each([
@@ -419,7 +418,7 @@ describe("processAIFile", () => {
     expect((error as AIFileProcessingError).code).toBe("noExtractableContent")
     expect(error).toBeInstanceOf(UnrecoverableError)
     expect(mocks.reconcilePendingChunks).not.toHaveBeenCalled()
-    expect(mocks.markChunked).not.toHaveBeenCalled()
+    expect(mocks.reconcilePendingChunks).not.toHaveBeenCalled()
     expect(mocks.markProcessingRunSucceeded).not.toHaveBeenCalled()
     expect(mocks.addBulk).not.toHaveBeenCalled()
   })
@@ -429,7 +428,7 @@ describe("processAIFile", () => {
 
     await processAIFile({ aiFileId: "ai-file-1" })
 
-    expect(mocks.markChunked).toHaveBeenCalledWith(
+    expect(mocks.reconcilePendingChunks).toHaveBeenCalledWith(
       expect.objectContaining({
         aiFileId: "ai-file-1",
         workspaceId: "workspace-1",
@@ -440,9 +439,9 @@ describe("processAIFile", () => {
         }),
       }),
     )
-    expect(mocks.markChunked.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.addBulk.mock.invocationCallOrder[0] as number,
-    )
+    expect(
+      mocks.reconcilePendingChunks.mock.invocationCallOrder[0],
+    ).toBeLessThan(mocks.addBulk.mock.invocationCallOrder[0] as number)
   })
 
   test("keeps prose chunks and their ids identical to the legacy chunker", async () => {
@@ -465,7 +464,7 @@ describe("processAIFile", () => {
       id: legacyEmbeddingId(chunkIndex, content),
     }))
     expect(reconciledChunks()).toEqual(expected)
-    expect(mocks.markChunked).toHaveBeenCalledWith(
+    expect(mocks.reconcilePendingChunks).toHaveBeenCalledWith(
       expect.objectContaining({
         chunking: expect.objectContaining({
           strategy: "prose",
@@ -501,7 +500,10 @@ describe("processAIFile", () => {
     expect(reconciledChunks().map((chunk) => chunk.content)).toEqual([
       "Sheet: Prices\n\nProduct: Basic\nPrice: 199000",
     ])
-    expect(mocks.markChunked).toHaveBeenCalledWith({
+    expect(mocks.reconcilePendingChunks).toHaveBeenCalledWith({
+      chunks: expect.arrayContaining([
+        expect.objectContaining({ chunkIndex: 0 }),
+      ]),
       aiFileId: "ai-file-1",
       workspaceId: "workspace-1",
       chunking: {
@@ -540,7 +542,7 @@ describe("processAIFile", () => {
       "application/pdf",
       expect.objectContaining({ forceProse: true, tabularHeaderRow: 3 }),
     )
-    expect(mocks.markChunked).toHaveBeenCalledWith(
+    expect(mocks.reconcilePendingChunks).toHaveBeenCalledWith(
       expect.objectContaining({
         chunking: expect.objectContaining({
           strategy: "prose",
@@ -566,7 +568,7 @@ describe("processAIFile", () => {
       "application/pdf",
       expect.objectContaining({ forceProse: false, tabularHeaderRow: 1 }),
     )
-    expect(mocks.markChunked).toHaveBeenCalledWith(
+    expect(mocks.reconcilePendingChunks).toHaveBeenCalledWith(
       expect.objectContaining({
         chunking: expect.objectContaining({
           chunkSize: 1000,
@@ -588,7 +590,7 @@ describe("processAIFile", () => {
     expect(reconciledChunks().map((chunk) => chunk.content)).toEqual([
       "Policy > Returns\nKeep the receipt.",
     ])
-    expect(mocks.markChunked).toHaveBeenCalledWith(
+    expect(mocks.reconcilePendingChunks).toHaveBeenCalledWith(
       expect.objectContaining({
         chunking: expect.objectContaining({
           strategy: "markdown",
@@ -620,7 +622,7 @@ describe("processAIFile", () => {
       }),
       expect.any(String),
     )
-    expect(mocks.markChunked).toHaveBeenCalledWith(
+    expect(mocks.reconcilePendingChunks).toHaveBeenCalledWith(
       expect.objectContaining({
         chunking: expect.objectContaining({ strategy: "prose", chunkCount: 1 }),
       }),

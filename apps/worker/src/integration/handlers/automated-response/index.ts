@@ -35,6 +35,7 @@ import type { AIJobProcessAutomatedResponse } from "@chatbotx.io/worker-config"
 import type { ModelMessage } from "ai"
 import { normalizeError } from "universal-error-normalizer"
 import { sendTypingToChannel } from "../../../chat/handlers/send-message"
+import { orderAutoReplyModels } from "../../../lib/ai/auto-reply-models"
 import { detectConversationAndContactInbox } from "../../../lib/db"
 import { logger } from "../../../lib/logger"
 import { TRIGGER_MESSAGE_LOOKBACK_MS } from "../shared/trigger-message"
@@ -76,6 +77,7 @@ export async function processAutomatedResponse(
     })
 
   const workspace = await workspaceService.findById({
+    fresh: true,
     id: conversation.workspaceId,
   })
   if (!workspaceService.isActiveNow(workspace)) {
@@ -248,7 +250,10 @@ export async function processAutomatedResponse(
       return
     }
 
-    const aiAgentModels = aiAgentProviderModels.parse(aiAgent.models)
+    const aiAgentModels = orderAutoReplyModels(
+      aiAgentProviderModels.parse(aiAgent.models),
+      workspace,
+    )
     const isAnsweredByAnotherJob = await claimMessagesForReply({
       conversation,
       contactInbox,
@@ -313,6 +318,7 @@ export async function processAutomatedResponse(
       const refreshedContext =
         newMessages.length > 0
           ? await aiContextService.appendHistory({
+              agentId: aiAgent.id,
               conversationId: conversation.id,
               newMessages,
             })

@@ -279,6 +279,9 @@ vi.mock("../src/integration/handlers/template-flow-response", () => ({
 vi.mock("../src/integration/handlers/wait-resume", () => ({
   runWaitResume: vi.fn(),
 }))
+vi.mock("../src/integration/handlers/whatsapp-call-transcribe", () => ({
+  handleWhatsappCallTranscribe: vi.fn(),
+}))
 vi.mock("../src/integration/handlers/thread-control", () => ({
   receiveThreadControlEvent: mockReceiveThreadControlEvent,
   releaseOwnedThread: mockReleaseOwnedThread,

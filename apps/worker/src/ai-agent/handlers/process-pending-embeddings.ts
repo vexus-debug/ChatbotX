@@ -1,78 +1,126 @@
 import { isInvalidApiKeyError } from "@chatbotx.io/ai"
-import type { EmbeddingProvider } from "@chatbotx.io/ai/server"
+import type { ResolvedEmbeddingModel } from "@chatbotx.io/ai/server"
 import { aiFileService } from "@chatbotx.io/business"
 import { logProviderError } from "@chatbotx.io/business/error-log"
-import { db, eq, findOrFail } from "@chatbotx.io/database/client"
-import { aiEmbeddingStatuses } from "@chatbotx.io/database/partials"
-import { aiEmbeddingModel } from "@chatbotx.io/database/schema"
-import type { AIJobProcessPendingEmbedding } from "@chatbotx.io/worker-config"
+import {
+  AIJobAction,
+  type AIJobProcessPendingEmbedding,
+  aiAgentQueue,
+} from "@chatbotx.io/worker-config"
 import { embed } from "ai"
-import { normalizeError } from "universal-error-normalizer"
 import { resolveEmbeddingModel } from "../../ai-agent/lib/embedding-model"
 import { aiErrorLogProvider } from "../../integration/handlers/shared/ai-error-log-provider"
 import { logger } from "../../lib/logger"
+import { CLAIM_RETRY_MS, withEmbeddingClaim } from "../lib/embedding-claim"
 
-export async function processPendingEmbedding(
+export function processPendingEmbedding(
   data: AIJobProcessPendingEmbedding["data"],
 ) {
-  const aiEmbedding = await findOrFail({
-    table: aiEmbeddingModel,
-    where: {
-      id: data.aiEmbeddingId,
+  const id = data.aiEmbeddingId
+  return withEmbeddingClaim(
+    `ai-file-embedding:claim:${id}`,
+    id,
+    (signal) => embedChunk(data, signal),
+    async () => {
+      const retry = data.claimRetry ?? 0
+      if (retry >= 2) {
+        logger.warn(
+          { embeddingId: id },
+          "Embedding claim still busy, recovery deferred until next search",
+        )
+        return
+      }
+      await aiAgentQueue.add(
+        AIJobAction.processPendingEmbedding,
+        {
+          type: AIJobAction.processPendingEmbedding,
+          data: { ...data, claimRetry: retry + 1 },
+        },
+        {
+          delay: CLAIM_RETRY_MS,
+          jobId: `file-retry-${id}-${data.runId ?? "legacy"}-${retry}`,
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      )
     },
-    message: "AI embedding not found",
-  })
-  // A reindex that starts while chunks are still pending enqueues them again;
-  // the duplicate job has nothing left to do.
-  if (aiEmbedding.status === aiEmbeddingStatuses.enum.success) {
+  )
+}
+
+async function embedChunk(
+  data: AIJobProcessPendingEmbedding["data"],
+  signal: AbortSignal,
+) {
+  const aiEmbedding = await aiFileService.findEmbedding(data.aiEmbeddingId)
+  if (
+    !(aiEmbedding && ["pending", "processing"].includes(aiEmbedding.status))
+  ) {
     return
   }
-  if (aiEmbedding.status !== "pending" && aiEmbedding.status !== "processing") {
-    throw new Error("AI embedding is processing or already processed")
+  const file = await aiFileService.findBy({
+    where: { id: aiEmbedding.aiFileId, workspaceId: aiEmbedding.workspaceId },
+  })
+  if (
+    !file ||
+    file.processingRun?.id !== data.runId ||
+    (data.modelKey && data.modelKey !== file.embeddingModelKey)
+  ) {
+    return
   }
-
-  let provider: EmbeddingProvider | undefined
+  const scope = {
+    embeddingId: aiEmbedding.id,
+    workspaceId: aiEmbedding.workspaceId,
+    runId: data.runId,
+    modelKey: file.embeddingModelKey ?? undefined,
+  }
+  if (!file.embeddingModelKey) {
+    logger.warn(
+      { embeddingId: aiEmbedding.id },
+      "Unknown embedding model, manual reindex required",
+    )
+    await aiFileService.markEmbeddingFailed(scope)
+    return
+  }
+  let resolved: ResolvedEmbeddingModel | undefined
   try {
-    const resolved = await resolveEmbeddingModel(aiEmbedding.workspaceId)
-    provider = resolved.provider
-
+    resolved = await resolveEmbeddingModel(aiEmbedding.workspaceId)
+    if (signal.aborted) {
+      return
+    }
+    if (resolved.modelKey !== file.embeddingModelKey) {
+      await aiFileService.markEmbeddingFailed(scope)
+      return
+    }
     const { embedding } = await embed({
       model: resolved.model,
       value: aiEmbedding.content,
-      providerOptions: {
-        google: { outputDimensionality: 1536 },
-      },
+      abortSignal: signal,
+      maxRetries: 0,
+      providerOptions: { google: { outputDimensionality: 1536 } },
     })
-
-    await db
-      .update(aiEmbeddingModel)
-      .set({
-        embedding: embedding as number[],
-        updatedAt: new Date(),
-        status: aiEmbeddingStatuses.enum.success,
-      })
-      .where(eq(aiEmbeddingModel.id, aiEmbedding.id))
+    if (signal.aborted) {
+      return
+    }
+    await aiFileService.saveChunkEmbedding({
+      ...scope,
+      embedding: embedding as number[],
+      modelKey: resolved.modelKey,
+    })
   } catch (error) {
-    // Log only, never throw: a provider failure (no credits, bad key, outage)
-    // must not fail the job, or BullMQ retries it and logs it again per
-    // attempt. Mark the chunk `error` instead so its file does not read
-    // "processing" for ever; `aiFiles.reindex` puts it back to `pending`.
-    if (provider && isInvalidApiKeyError(error)) {
+    if (signal.aborted) {
+      return
+    }
+    if (resolved?.source === "own" && isInvalidApiKeyError(error)) {
       await logProviderError({
-        provider: aiErrorLogProvider(provider),
+        provider: aiErrorLogProvider(resolved.provider),
         workspaceId: aiEmbedding.workspaceId,
         error,
       })
     }
-
     logger.error(
-      { err: normalizeError(error) },
-      `processPendingEmbedding item failed for embeddingId: ${aiEmbedding.id}`,
+      { embeddingId: aiEmbedding.id, source: resolved?.source },
+      "Failed to embed AI file chunk",
     )
-
-    await aiFileService.markEmbeddingFailed({
-      embeddingId: aiEmbedding.id,
-      workspaceId: aiEmbedding.workspaceId,
-    })
+    await aiFileService.markEmbeddingFailed(scope)
   }
 }

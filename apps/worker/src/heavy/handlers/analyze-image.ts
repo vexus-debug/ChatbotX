@@ -1,10 +1,13 @@
 import { aiTimeouts } from "@chatbotx.io/ai"
+import { isAiPlatformError } from "@chatbotx.io/business/ai-platform/client"
+import { isAiPlatformModelConfig } from "@chatbotx.io/database/partials"
 import { uploader } from "@chatbotx.io/filesystem"
 import type { HeavyJobAnalyzeImage } from "@chatbotx.io/worker-config"
 import { generateText } from "ai"
 import { UnrecoverableError } from "bullmq"
 import { normalizeError } from "universal-error-normalizer"
 import { env } from "../../env"
+import { autoReplyModels } from "../../lib/ai/auto-reply-models"
 import { createReplyModel } from "../../lib/ai/reply-model"
 import { logger } from "../../lib/logger"
 
@@ -46,9 +49,16 @@ export async function analyzeImage(data: HeavyJobAnalyzeImage["data"]) {
     throw new UnrecoverableError("Image is too large for image reader")
   }
 
+  if (
+    isAiPlatformModelConfig(data.providerInfo) &&
+    !(await autoReplyModels(data.workspaceId, [data.providerInfo])).length
+  ) {
+    throw new UnrecoverableError("AI Platform auto reply is disabled")
+  }
   const modelConfig = await createReplyModel({
     providerInfo: data.providerInfo,
     workspaceId: data.workspaceId,
+    platformStep: { stepType: "aiAnalyzeImage" },
   })
   if (!modelConfig) {
     throw new UnrecoverableError("Image reader model is not available")
@@ -78,7 +88,18 @@ export async function analyzeImage(data: HeavyJobAnalyzeImage["data"]) {
       totalMs: aiTimeouts.aiStep,
       stepMs: aiTimeouts.aiStep,
     },
-  })
+  }).catch(rethrowAiPlatformAsUnrecoverable)
 
   return { analysis: result.text.trim() }
+}
+
+/**
+ * An AI Platform refusal (no credits, turned off, cannot read images) will
+ * not change on retry: fail the job for good, nothing is charged.
+ */
+function rethrowAiPlatformAsUnrecoverable(error: unknown): never {
+  if (isAiPlatformError(error)) {
+    throw new UnrecoverableError(error.message)
+  }
+  throw error
 }
