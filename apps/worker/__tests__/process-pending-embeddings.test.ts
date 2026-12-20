@@ -1,11 +1,3 @@
-vi.mock("@chatbotx.io/worker-config", () => ({
-  aiAgentQueue: { add: mocks.enqueue },
-  AIJobAction: {
-    processConversationSourceEmbedding: "conversation",
-    processPendingEmbedding: "processPendingEmbedding",
-  },
-}))
-
 import { APICallError } from "ai"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { processConversationSourceEmbedding } from "../src/ai-agent/handlers/process-conversation-source-embedding"
@@ -30,6 +22,14 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn(),
   claimKey: vi.fn(),
   releaseKeyIfOwner: vi.fn(),
+}))
+
+vi.mock("@chatbotx.io/worker-config", () => ({
+  aiAgentQueue: { add: mocks.enqueue },
+  AIJobAction: {
+    processConversationSourceEmbedding: "conversation",
+    processPendingEmbedding: "processPendingEmbedding",
+  },
 }))
 
 vi.mock("@chatbotx.io/redis", () => ({

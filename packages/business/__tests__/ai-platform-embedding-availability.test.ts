@@ -1,8 +1,8 @@
+import { beforeEach, describe, expect, test, vi } from "vitest"
+
 vi.mock("@chatbotx.io/database/client", () => ({
   db: { transaction: (fn: (tx: object) => unknown) => fn({}) },
 }))
-
-import { beforeEach, describe, expect, test, vi } from "vitest"
 
 const credentialRepository = { findActiveByOwner: vi.fn() }
 const entryRepository = { listByOwnerProvider: vi.fn() }
