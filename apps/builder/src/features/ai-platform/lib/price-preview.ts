@@ -1,9 +1,27 @@
 import type {
   PlatformAiPriceSuggestion,
   PlatformAiReferenceRate,
+  PricingBlock,
 } from "@chatbotx.io/business/ai-platform/client"
 import type { PlatformAiPricing } from "@chatbotx.io/database/partials"
 import { microToUsd, usdToMicro } from "./usd"
+
+export const pricingBlockKeys = {
+  embeddingUsage: "aiPlatform.priceSuggestions.embeddingUsage",
+  imageUsage: "aiPlatform.priceSuggestions.imageUsage",
+  modelReview: "aiPlatform.priceSuggestions.modelReview",
+  wrongUnit: "aiPlatform.priceSuggestions.wrongUnit",
+} as const satisfies Record<PricingBlock, string>
+
+export const priceConditionKeys = {
+  cache: "aiPlatform.priceSuggestions.cache",
+  flash: "aiPlatform.priceSuggestions.flash",
+  longContext: "aiPlatform.priceSuggestions.longContext",
+  peak: "aiPlatform.priceSuggestions.peak",
+} as const satisfies Record<
+  NonNullable<PlatformAiPriceSuggestion["conditions"]>[number],
+  string
+>
 
 export type ModelPriceDraft = {
   model: string

@@ -37,7 +37,9 @@ import { suggestAiPlatformPricesAction } from "../../actions/suggest-prices.acti
 import {
   type ModelPriceDraft,
   type PricePreview,
+  priceConditionKeys,
   pricePreviewFor,
+  pricingBlockKeys,
 } from "../../lib/price-preview"
 import { microToUsd, usdToMicro } from "../../lib/usd"
 import type { AiPlatformScopeKind } from "../../schema/action"
@@ -383,16 +385,12 @@ export function PriceSuggestionsDialog({
                                 .get(preview.model)
                                 ?.conditions?.map((condition) => (
                                   <p className="text-xs" key={condition}>
-                                    {t(
-                                      `aiPlatform.priceSuggestions.${condition}`,
-                                    )}
+                                    {t(priceConditionKeys[condition])}
                                   </p>
                                 ))}
                               {preview.blockedReason && (
                                 <p className="text-destructive">
-                                  {t(
-                                    `aiPlatform.priceSuggestions.${preview.blockedReason}`,
-                                  )}
+                                  {t(pricingBlockKeys[preview.blockedReason])}
                                 </p>
                               )}
                               {preview.pricing && newPrice(preview.pricing)}

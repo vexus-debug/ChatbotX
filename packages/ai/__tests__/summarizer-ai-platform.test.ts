@@ -57,6 +57,7 @@ describe("summarizeConversation with an AI Platform entry", () => {
     mocks.createPlatformLanguageModel.mockResolvedValue({
       model: "platform-model",
       modelId: "gpt-mini",
+      providerModelId: "gpt-5.4-mini",
       provider: "openai",
     })
     mocks.getCachedAIIntegration.mockResolvedValue({ id: "openai-int" })
@@ -186,6 +187,12 @@ describe("summarizeConversation with an AI Platform entry", () => {
   })
 
   test("does not repeat a failed request when two platform aliases resolve to one model", async () => {
+    mocks.createPlatformLanguageModel.mockResolvedValueOnce({
+      model: "old-platform-model",
+      modelId: "old",
+      providerModelId: "gpt-5.4-mini",
+      provider: "openai",
+    })
     mocks.generateText
       .mockRejectedValueOnce(new AiPlatformError("creditsExhausted"))
       .mockResolvedValue({ text: "own summary" })

@@ -12,6 +12,21 @@ type Warning =
   | "capabilityUnavailable"
   | "modelNotEnabled"
 
+const warningKeys = {
+  agent: {
+    workspaceDisabled: "aiPlatform.agent.warnings.workspaceDisabled",
+    notAvailable: "aiPlatform.agent.warnings.notAvailable",
+    capabilityUnavailable: "aiPlatform.agent.warnings.capabilityUnavailable",
+    modelNotEnabled: "aiPlatform.agent.warnings.modelNotEnabled",
+  },
+  flow: {
+    workspaceDisabled: "aiPlatform.flow.warnings.workspaceDisabled",
+    notAvailable: "aiPlatform.flow.warnings.notAvailable",
+    capabilityUnavailable: "aiPlatform.flow.warnings.capabilityUnavailable",
+    modelNotEnabled: "aiPlatform.flow.warnings.modelNotEnabled",
+  },
+} as const satisfies Record<"agent" | "flow", Record<Warning, string>>
+
 /**
  * Why a saved AI Platform step will not run as set, or `null`:
  * - the workspace turned the AI Platform off / its platform no longer offers it;
@@ -95,7 +110,7 @@ export function AiPlatformWarning({
       variant="outline"
     >
       <TriangleAlertIcon className="size-3 shrink-0" />
-      {t(`aiPlatform.${context}.warnings.${warning}`)}
+      {t(warningKeys[context][warning])}
     </Badge>
   )
 }

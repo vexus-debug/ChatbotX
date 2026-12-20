@@ -84,7 +84,7 @@ import {
   modelTypes,
   typesOf,
 } from "../../lib/model-types"
-import { applyPricePreviews } from "../../lib/price-preview"
+import { applyPricePreviews, pricingBlockKeys } from "../../lib/price-preview"
 import { microToUsd, sellingPriceUsd, usdToMicro } from "../../lib/usd"
 import type { AiPlatformScopeKind } from "../../schema/action"
 import { AddModelDialog } from "./add-model-dialog"
@@ -488,9 +488,7 @@ export function ModelPricingTable({
           (row.enabled &&
             !(scopeKind === "reseller" && blocked === "embeddingUsage")))
       ) {
-        setSaveError(
-          `${row.label} · ${t(`aiPlatform.priceSuggestions.${blocked}`)}`,
-        )
+        setSaveError(`${row.label} · ${t(pricingBlockKeys[blocked])}`)
         return
       }
       if (row.enabled && !pricing) {
@@ -934,7 +932,7 @@ function ModelRow({
           />
           {blocked && (
             <span className="whitespace-normal text-destructive text-xs">
-              {t(`aiPlatform.priceSuggestions.${blocked}`)}
+              {t(pricingBlockKeys[blocked])}
             </span>
           )}
           {retiring && (

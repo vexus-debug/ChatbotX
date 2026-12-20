@@ -43,7 +43,7 @@ type ProviderResult =
       /** Checks and charges AI credits on each call. */
       model: LanguageModel
       kind: "aiPlatform"
-      modelId: string
+      attemptKey: string
     }
 
 type LegacyProviderResult = Extract<ProviderResult, { kind: "legacy" }>
@@ -72,7 +72,10 @@ export async function summarizeConversation(props: {
   async function attempt(entry: ProviderResult): Promise<SummaryResult | null> {
     const owner =
       entry.kind === "openaiCompatible" ? entry.integration.id : entry.provider
-    const key = `${owner}:${entry.modelId}`
+    const key =
+      entry.kind === "aiPlatform"
+        ? entry.attemptKey
+        : `${owner}:${entry.modelId}`
     if (attempted.has(key) || deadline.aborted) {
       return null
     }
@@ -203,7 +206,8 @@ async function resolveChainEntry(
         provider: "aiPlatform",
         model: platform.model,
         kind: "aiPlatform",
-        modelId: platform.modelId,
+        // Aliases share a provider request, but a workspace key is a separate fallback.
+        attemptKey: `aiPlatform:${platform.provider}:${platform.providerModelId}`,
       }
     } catch (error) {
       if (!isAiPlatformError(error)) {
