@@ -15,6 +15,8 @@ const storageUrl = env.NEXT_PUBLIC_STORAGE_URL ?? `${appUrl}/storage`
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   output: "standalone",
+  // Next dev prints Server Function arguments, including provider credentials.
+  logging: { serverFunctions: false },
   // These `@chatbotx.io/*` workspace packages are consumed as SOURCE (their
   // `exports` point at `./src/*.ts`). pnpm symlinks them under node_modules, so
   // without this Next/Turbopack treats them as vendored externals and does NOT

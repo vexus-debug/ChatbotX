@@ -90,7 +90,8 @@ export type SaveAiPlatformMarkupInput = z.infer<
   typeof saveAiPlatformMarkupSchema
 >
 
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+// ISO permits year zero, but PostgreSQL dates do not.
+const usageDaySchema = z.iso.date().refine((day) => !day.startsWith("0000-"))
 const USAGE_RANGE_MAX_DAYS = 400
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -102,8 +103,8 @@ const usageRangeError = { path: ["to"], message: "Invalid date range" }
 
 /** Filters of the Usage page. Days are `YYYY-MM-DD` (UTC), both inclusive. */
 const aiPlatformUsageFilterShape = {
-  from: z.string().regex(DAY_PATTERN),
-  to: z.string().regex(DAY_PATTERN),
+  from: usageDaySchema,
+  to: usageDaySchema,
   ownerEmail: z.email().trim().toLowerCase().optional(),
   workspaceId: z
     .string()
@@ -128,7 +129,7 @@ export const listAiPlatformUsageSchema = z
     ...aiPlatformUsageFilterShape,
     cursor: z
       .object({
-        day: z.string().regex(DAY_PATTERN),
+        day: usageDaySchema,
         ownerId: z.string().regex(/^\d{1,19}$/),
         workspaceId: z.string().regex(/^\d{1,19}$/),
         provider: z.string().max(50),
