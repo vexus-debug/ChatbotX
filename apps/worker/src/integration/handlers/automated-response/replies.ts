@@ -72,6 +72,7 @@ import { logProviderAttempt } from "../shared/provider-attempt-logger"
 import { createMcpTokenResolver } from "../shared/resolve-mcp-token"
 import { resolveAdContextPrompt } from "./ad-context"
 import { triggerDefaultReplyFlow } from "./default-reply"
+import { rethrowReplyReadError } from "./reply-read"
 import { handleRichAIReply } from "./rich-reply"
 import { createDocumentReaderExecutor } from "./system-tools/document-reader"
 import { createImageReaderExecutor } from "./system-tools/image-reader"
@@ -125,7 +126,7 @@ export async function replyByAI(
   const providers = await autoReplyModels(
     conversation.workspaceId,
     aiAgent.models as AIAgentProviderModels,
-  )
+  ).catch(rethrowReplyReadError)
 
   const controller = new AbortController()
   const attemptedModels = new Set<string>()

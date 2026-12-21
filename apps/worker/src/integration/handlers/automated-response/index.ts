@@ -46,6 +46,7 @@ import {
   shouldStopAutomatedResponseAfterGlobalRouter,
 } from "./global-router"
 import { replyWithMatchingProducts } from "./product-search"
+import { RetryableReplyReadError, rethrowReplyReadError } from "./reply-read"
 import { runAgentReply } from "./run-agent-reply"
 
 const SUPPORTED_DOCUMENT_MIME_TYPES = new Set<string>([
@@ -199,10 +200,13 @@ export async function processAutomatedResponse(
   }
 
   try {
-    const aiAgent = await aiAgentService.findDefault(conversation.workspaceId)
+    const aiAgent = await aiAgentService
+      .findDefault(conversation.workspaceId)
+      .catch(rethrowReplyReadError)
 
     if (!aiAgent) {
       const defaultReplyResult = await triggerDefaultReplyFlow({
+        retryLookup: true,
         workspaceId: conversation.workspaceId,
         defaultReplyFlowId: workspace.defaultReply,
         defaultReplyFrequency,
@@ -498,7 +502,11 @@ export async function processAutomatedResponse(
       },
       "[automated-response] triggerAutomatedResponse failed",
     )
-    if (isMessageStorageError(error) || error instanceof ReplyClaimError) {
+    if (
+      isMessageStorageError(error) ||
+      error instanceof ReplyClaimError ||
+      error instanceof RetryableReplyReadError
+    ) {
       throw error
     }
   }
