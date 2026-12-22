@@ -297,7 +297,7 @@ export const contactsCrudPublicRouter = {
       path: "/v1/contacts/{identifier}",
       summary: "Update contact fields",
       description:
-        'Overwrites the given standard and/or custom fields on the contact identified by `identifier`; fields omitted from the body are left unchanged. Keys that are not a standard field or a custom field id of this workspace are ignored. The key `smsOptIn` (`"true"` or `"false"`, anything else is a 422) records the contact\'s SMS consent; nothing is sent over SMS to a contact until they are opted in.',
+        'Overwrites the given standard and/or custom fields on the contact identified by `identifier`; fields omitted from the body are left unchanged. Keys that are not a standard field or a custom field id of this workspace are ignored. `smsOptIn` and `whatsappWebOptIn` accept only `\"true\"` or `\"false\"` and record separate channel consent. WhatsApp Web sends are blocked until `whatsappWebOptIn` is explicitly true.',
       successStatus: 204,
       tags: ["Contacts"],
     })
