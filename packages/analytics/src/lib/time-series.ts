@@ -80,7 +80,7 @@ export function shouldUseMonthlyGranularity(props: TimeRangeQuery): boolean {
 // cagg now will still be within the materialized window when the cache expires.
 //
 // Filtered reads (channel / inbox) always take the raw-table path: the hourly rollup views
-// carry no `inboxId`, and conversation/bot-message caggs carry no `channel`.
+// carry no `inboxId`, and conversation/bot-message rollups carry no `channel`.
 export function shouldUseHourlyRollup(props: FilteredTimeRangeQuery): boolean {
   return !hasAnalyticsFilter(props) && props.from >= subDays(new Date(), 6)
 }
