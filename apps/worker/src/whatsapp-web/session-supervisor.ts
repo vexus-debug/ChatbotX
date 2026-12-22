@@ -39,15 +39,22 @@ export class WhatsappWebSessionSupervisor {
   }
 
   private async runSweep(): Promise<void> {
-    const targets = await integrationWhatsappWebService.listListenTargets({ limit: 50_000 })
-    const byId = new Map(targets.map((target) => [target.id, target]))
-    for (const [id, held] of this.held) {
-      if (!byId.has(id)) {
-        await this.drop(id, "account is no longer active")
-        continue
-      }
+    // Renew before querying Postgres: a temporary DB outage must not let the
+    // lease expire while this process still owns a live socket.
+    for (const [id] of this.held) {
       const renewed = await distributedStore.renewKeyIfOwner(SOCKET_LEASE_KEY(id), this.owner, WHATSAPP_WEB_LEASE_TTL_SECONDS).catch(() => false)
       if (!renewed) await this.drop(id, "socket lease lost", false)
+    }
+    let targets: Target[]
+    try {
+      targets = await integrationWhatsappWebService.listListenTargets({ limit: 50_000 })
+    } catch (error) {
+      logger.warn({ err: normalizeError(error) }, "WhatsApp Web account listing failed; current socket leases were renewed")
+      return
+    }
+    const byId = new Map(targets.map((target) => [target.id, target]))
+    for (const [id] of this.held) {
+      if (!byId.has(id)) await this.drop(id, "account is no longer active")
     }
     for (const target of targets) {
       if (this.stopped || this.held.size >= WHATSAPP_WEB_MAX_SESSIONS_PER_WORKER) break
