@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed for Phase 2 implementation. No database objects or runtime code are changed by this decision record.
+Accepted for the Supabase compatibility implementation. Phase 2 source changes are in progress; no live database objects have been changed.
 
 Date: 2026-12-22
 
@@ -28,7 +28,7 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 - Start with monthly partitions, with a default partition to prevent inserts from failing if a future partition has not yet been provisioned.
 - Keep existing composite primary-key and source-deduplication semantics. PostgreSQL partitioned unique constraints must include the partition key; verify every unique constraint and conflict target before migration.
 - Keep workspace/conversation/time indexes aligned with the existing query patterns and validate them with representative query plans.
-- Provision future partitions ahead of time using an idempotent maintenance job hosted by the existing long-running worker. Do not make correctness depend on `pg_cron` being enabled.
+- Provision the current UTC month and three future months in the fresh-install migration. Keep the window rolling with the existing schedule worker's daily maintenance job; it creates missing partitions and transactionally moves any missed-month rows out of the DEFAULT partition before attaching the month. The parent table is locked before moving rows, with bounded lock and statement timeouts. Do not make correctness depend on `pg_cron` being enabled.
 - Remove Timescale compression and decompression-limit handling. Use ordinary PostgreSQL indexes, partition pruning, bounded retention/archival operations and operational monitoring instead.
 - Do not introduce a message-retention deletion policy as part of this conversion. The current operational-message retention contract must be preserved until a separate product decision authorizes a change.
 - Re-evaluate the current lack of foreign keys on Message and Attachment after Timescale removal. Add constraints only where existing delete flows, data integrity and migration order are understood; do not blindly add cascading deletes to high-volume tables.
@@ -78,7 +78,7 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 
 - No required runtime path invokes Timescale-only SQL or requires the TimescaleDB extension.
 - Message and attachment inserts, deduplication, history reads, attachment lookups and cleanup work across partition boundaries.
-- Missing future partitions do not cause data loss or an unhandled insert outage; partition maintenance alerts on failures.
+- Missing future partitions do not cause data loss or an unhandled insert outage; writes fall back to DEFAULT, and the maintenance job repairs missed months transactionally. Maintenance failures are logged and surfaced as failed worker jobs for operational monitoring.
 - Analytics hourly rollups match source-table aggregates for all supported dimensions, including late-arriving events and bucket boundaries.
 - Retention and backfill behavior are explicit, testable and do not delete operational messages unexpectedly.
 - Supabase connection modes work without exhausting the project connection budget.
