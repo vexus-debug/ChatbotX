@@ -1247,5 +1247,5 @@ class ContactService extends BaseService {
       await workspaceUsageService
         .decrement(workspaceId, "contacts", contacts.length)
     
-... (output truncated, full output saved to: /mnt/files/.composio/output/bash_rest_stdout.txt)
-Run 'cat /mnt/files/.composio/output/bash_rest_stdout.txt' to view the full output, or use 'head -n 100 /mnt/files/.composio/output/bash_rest_stdout.txt' / 'tail -n 100 /mnt/files/.composio/output/bash_rest_stdout.txt' to view parts of it.
+... (output truncated, full output saved to: /mnt/files/.composio/output/bash_move_stdout.txt)
+Run 'cat /mnt/files/.composio/output/bash_move_stdout.txt' to view the full output, or use 'head -n 100 /mnt/files/.composio/output/bash_move_stdout.txt' / 'tail -n 100 /mnt/files/.composio/output/bash_move_stdout.txt' to view parts of it.
