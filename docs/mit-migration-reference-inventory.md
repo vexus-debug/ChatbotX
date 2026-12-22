@@ -147,3 +147,49 @@ A read-only database introspection query was then run against this exact project
 This is consistent with a newly created, not-yet-initialized application database. The earlier source-level inventory therefore remains the authoritative description of ChatbotX's intended schema; there is currently no deployed ChatbotX application schema to compare against it. No application rows were queried, and no database objects or data were modified.
 
 The project selection blocker is resolved. The next safe work is a local disposable-database migration rehearsal and exhaustive source import/call-graph scan. Do not apply ChatbotX migrations to the live WhatsApp marketing project until a separately approved deployment/migration step.
+
+## 11. Runtime entry-point and package-barrel boundary findings
+
+A further targeted pass inspected the builder proxy, request-tenant resolver, workspace authorization middleware, API router entry points, worker startup, realtime workspace socket, and package barrels. This narrows the remaining migration work but does not replace the exhaustive import/call-graph scan.
+
+### Request and tenant resolution
+
+- `apps/builder/src/proxy.ts` performs portal rewrites, public-route handling and Better Auth session checks, then attaches `x-url` and `x-domain` derived from the public request host.
+- `apps/builder/src/lib/tenant/request-tenant.ts` resolves the host domain server-side to a tenant and explicitly avoids accepting a tenant ID from the client. Workspace visibility is currently host/tenant equality, with a support-session exception on the root host.
+- `packages/auth/src/tenant-context.ts` binds tenant context using a process-wide `AsyncLocalStorage`, defaults missing context to `ROOT_TENANT_ID`, resolves active custom domains, and restores OAuth tenant context from callback state.
+- `apps/builder/src/middlewares/auth.ts` resolves real workspace membership and workspace access, applies host/tenant visibility, deletion and owner access gates, then attaches workspace/member context.
+
+Migration implications:
+- The MIT baseline should remove host-selected customer tenancy, reseller fallback and root-tenant defaults. Organization context must be resolved from authenticated membership and a selected workspace, with server-side authorization on every request.
+- The public-host header boundary must be preserved as a trusted reverse-proxy concern only; it must never become an organization authorization credential.
+- Workspace membership and permission checks are reusable concepts, but must be checked against an explicit Organization-to-Workspace ownership relationship.
+
+### Builder/API and worker/realtime entry points
+
+- `apps/builder/src/routers/index.ts` uses lazy feature routers. It includes an enterprise inbox-team router and platform-credential APIs among otherwise standard product APIs. The lazy imports mean enterprise dependencies can be pulled into runtime only when those routes are reached, so static scans must inspect lazy imports as well as eager imports.
+- `apps/builder/src/routers/public.ts` directly imports an enterprise inbox-team public router. This is a direct commercial-boundary leak into the public API router and must be excluded or independently reimplemented before claiming a clean MIT runtime.
+- `apps/builder/src/app/api/[[...rest]]/route.ts` serves a deliberately limited public router; private session-authenticated procedures are routed separately. Preserve this public/private API boundary during migration.
+- `apps/worker/src/core.ts` imports queue consumers across product domains. `apps/worker/src/standalone.ts` additionally starts schedule and sequence workers. Worker imports therefore need a full transitive dependency scan, including queue processors and scheduled tenant/quota/deletion jobs.
+- `apps/realtime/src/gateway-workspace-socket.ts` verifies a workspace member connect token, checks revocation and activates a workspace stream. The socket path is workspace-scoped, but must be retested against Organization membership revocation and cross-organization isolation after the tenancy replacement.
+
+### Package barrels and database compatibility
+
+- `packages/database/src/schema/index.ts` re-exports `./enterprise`, whose barrel exports audit-log, custom-domain, deployment-quota, deployment-usage-period, instance-setting, license, platform-admin, tenant, tenant-default-template, tenant-help-item, user-quota and workspace-usage schemas. Importing the general schema barrel therefore exposes restricted schema modules to otherwise MIT code.
+- `packages/business/src/index.ts` re-exports `./enterprise` and exposes enterprise predicates `isCloud` and `isEnterprise`. The enterprise business barrel itself exports billing, custom-domain, inbox-team, license, tenant and tenant-help-item services.
+- `packages/database/package.json` has explicit export paths for tenant, license, deployment-quota and instance-setting repositories. `packages/business/package.json` similarly exposes custom-domain, license and platform settings paths under enterprise source directories. These package export maps are additional commercial-code reachability surfaces beyond ordinary imports.
+- `packages/database/src/client.ts` re-exports `liftDecompressionLimit` from `./timescale`. This makes a Timescale-specific helper part of the common database client surface; it must be removed or replaced as part of the PostgreSQL compatibility phase, not left as a hidden transitive dependency.
+
+### Phase 1B disposition
+
+Confirmed additional blockers:
+1. Commercial enterprise code is reachable through both public and private builder router graphs and both database/business package barrels.
+2. Tenant identity is threaded through proxy-derived host context, auth adapter, workspace authorization, OAuth restoration and worker/realtime lifecycle. Replacing only the tenant schema would leave authorization paths coupled to the commercial model.
+3. The general database client exposes a Timescale-specific helper.
+4. Worker and realtime paths need explicit organization-aware membership and revocation tests, even where the current code is workspace-scoped.
+
+Still not complete:
+- A complete repository-wide static import/call graph, including all lazy imports, dynamic imports, route handlers, worker processors, cron jobs, scripts, tests, migrations and package export consumers.
+- Full licensing classification of every dependency and all nested license notices.
+- Local disposable-database migration rehearsal and runtime tests.
+
+No runtime source files or database objects were changed in this pass. The work remains Phase 1B; Phase 2 must not begin until the remaining source graph and dependency/licence scan are complete.
