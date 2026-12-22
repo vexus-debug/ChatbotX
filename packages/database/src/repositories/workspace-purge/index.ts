@@ -13,7 +13,7 @@ import { attachmentModel, messageModel } from "../../schema"
 import type {
   HeavyWorkspaceTable,
   PartitionedWorkspaceTable,
-  WorkspaceAnalyticsHypertable,
+  WorkspaceAnalyticsEventTable,
   WorkspacePurgeTable,
 } from "./tables"
 
@@ -177,7 +177,7 @@ const hasPartitionedWorkspaceRows = async (
 }
 
 const findNextAnalyticsRowAt = async (
-  table: WorkspaceAnalyticsHypertable,
+  table: WorkspaceAnalyticsEventTable,
   workspaceId: string,
   tx: DatabaseClient = db,
 ): Promise<Date | null> => {
@@ -193,7 +193,7 @@ const findNextAnalyticsRowAt = async (
 }
 
 const deleteAnalyticsSlice = async (
-  table: WorkspaceAnalyticsHypertable,
+  table: WorkspaceAnalyticsEventTable,
   workspaceId: string,
   from: Date,
   to: Date,
