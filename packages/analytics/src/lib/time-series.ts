@@ -70,20 +70,23 @@ export function shouldUseMonthlyGranularity(props: TimeRangeQuery): boolean {
   return resolveRangeGranularity(props.from, props.to) === "month"
 }
 
-// cagg (_hourly) materializes only the last 7 days.
+// hourly rollup view materializes only the last 7 days.
 // Use it only when the query window starts within that window.
 // Checking range WIDTH (differenceInDays) is wrong — a 5-day window from
-// 30 days ago to 25 days ago would pass a width check but the cagg has no data.
+// 30 days ago to 25 days ago would pass a width check but the hourly rollup view has no data.
 //
 // We use 6 days (not 7) as the threshold to give a 1-day buffer against the
-// cagg refresh lag and the 120-second Redis cache TTL. A query that uses the
+// hourly rollup refresh lag and the 120-second Redis cache TTL. A query that uses the
 // cagg now will still be within the materialized window when the cache expires.
 //
-// Filtered reads (channel / inbox) always take the raw-table path: the caggs
+// Filtered reads (channel / inbox) always take the raw-table path: the hourly rollup views
 // carry no `inboxId`, and conversation/bot-message caggs carry no `channel`.
-export function shouldUseCagg(props: FilteredTimeRangeQuery): boolean {
+export function shouldUseHourlyRollup(props: FilteredTimeRangeQuery): boolean {
   return !hasAnalyticsFilter(props) && props.from >= subDays(new Date(), 6)
 }
+
+/** @deprecated Use shouldUseHourlyRollup; retained for package consumers. */
+export const shouldUseCagg = shouldUseHourlyRollup
 
 export function getUtcDayKey(date: Date | string | number): string {
   return toDate(date).toISOString().slice(0, 10)
