@@ -88,15 +88,15 @@ export type ImportContactsPublicResponse = z.infer<
 >
 
 /**
- * `contacts.update` body: standard/custom field values by key, plus `smsOptIn`
- * (`"true"` | `"false"`) which is consent and goes through its own writer.
+ * `contacts.update` body: standard/custom field values plus channel-specific consent
+ * flags, each of which is written through its own consent service.
  */
 export const updateContactPublicRequest = z
   .record(z.string(), z.string())
   .refine(
     (fields) =>
-      !("smsOptIn" in fields) ||
-      fields.smsOptIn === "true" ||
-      fields.smsOptIn === "false",
-    { message: '`smsOptIn` must be "true" or "false"', path: ["smsOptIn"] },
+      (["smsOptIn", "whatsappWebOptIn"] as const).every((key) =>
+        !(key in fields) || fields[key] === "true" || fields[key] === "false",
+      ),
+    { message: 'Consent fields must be "true" or "false"', path: ["whatsappWebOptIn"] },
   )
