@@ -25,6 +25,11 @@ const conversionHistorySql = readFileSync(
   "utf8",
 )
 
+const messagePartitionsSource = readFileSync(
+  join(import.meta.dirname, "../src/repositories/message-partitions.ts"),
+  "utf8",
+)
+
 const contactOnBroadcastSql = readFileSync(
   join(
     drizzleDir,
@@ -159,6 +164,15 @@ describe("partition migrations", () => {
     expect(conversionHistorySql).not.toMatch(
       /timescaledb|create_hypertable|add_compression_policy|add_retention_policy/i,
     )
+  })
+
+  test("ConversionEvent partition maintenance heals DEFAULT and enforces retention", () => {
+    expect(messagePartitionsSource).toContain('parent: "ConversionEvent"')
+    expect(messagePartitionsSource).toContain('timestampColumn: "occurredAt"')
+    expect(messagePartitionsSource).toContain("CREATE TEMP TABLE")
+    expect(messagePartitionsSource).toContain("LOCK TABLE")
+    expect(messagePartitionsSource).toContain("addUtcMonths(currentMonth, -13)")
+    expect(messagePartitionsSource).toContain('DROP TABLE ${sql.identifier(row.name)}')
   })
 
   test("ContactOnBroadcast copy uses explicit columns and excludes generated isRead", () => {
