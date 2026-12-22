@@ -2,9 +2,21 @@ import { db, sql } from "../client"
 import { addUtcMonths } from "./mac-partitions"
 
 const TABLES = [
-  { parent: "Message", defaultPartition: "Message_default", timestampColumn: "createdAt" },
-  { parent: "Attachment", defaultPartition: "Attachment_default", timestampColumn: "createdAt" },
-  { parent: "ConversionEvent", defaultPartition: "ConversionEvent_default", timestampColumn: "occurredAt" },
+  {
+    parent: "Message",
+    defaultPartition: "Message_default",
+    timestampColumn: "createdAt",
+  },
+  {
+    parent: "Attachment",
+    defaultPartition: "Attachment_default",
+    timestampColumn: "createdAt",
+  },
+  {
+    parent: "ConversionEvent",
+    defaultPartition: "ConversionEvent_default",
+    timestampColumn: "occurredAt",
+  },
 ] as const
 
 const CREATE_LOCK_TIMEOUT = "10s"
@@ -27,7 +39,10 @@ async function listDefaultMonths(
   const result = await db.execute<{ month: string }>(sql`
     SELECT DISTINCT
       to_char(
-        date_trunc('month', ${sql.identifier(timestampColumn)} AT TIME ZONE 'UTC')::date,
+        date_trunc(
+          'month',
+          ${sql.identifier(timestampColumn)} AT TIME ZONE 'UTC'
+        )::date,
         'YYYY-MM-DD'
       ) AS "month"
     FROM ${sql.identifier(defaultPartition)}
@@ -115,8 +130,11 @@ async function createMonthlyPartition(
  * Drops only complete ConversionEvent month partitions whose upper bound is
  * older than the 13-month boundary. This mirrors whole-chunk retention: the
  * oldest retained month can therefore extend slightly beyond 13 months.
+ * The parent lock makes concurrent maintenance runs safe.
  */
-async function dropExpiredConversionPartitions(currentMonth: Date): Promise<number> {
+async function dropExpiredConversionPartitions(
+  currentMonth: Date,
+): Promise<number> {
   const retentionBoundary = addUtcMonths(currentMonth, -13)
   const result = await db.execute<{ name: string }>(sql`
     SELECT child.relname AS "name"
@@ -128,19 +146,43 @@ async function dropExpiredConversionPartitions(currentMonth: Date): Promise<numb
     ORDER BY child.relname
   `)
   let dropped = 0
+
   for (const row of result.rows) {
     const match = /^ConversionEvent_(\d{4})_(\d{2})$/.exec(row.name)
     if (!match) continue
-    const month = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1))
-    if (addUtcMonths(month, 1).getTime() > retentionBoundary.getTime()) continue
-    await db.transaction(async (tx) => {
+
+    const month = new Date(
+      Date.UTC(Number(match[1]), Number(match[2]) - 1, 1),
+    )
+    if (addUtcMonths(month, 1).getTime() > retentionBoundary.getTime()) {
+      continue
+    }
+
+    const didDrop = await db.transaction(async (tx) => {
       await tx.execute(
         sql`SELECT set_config('lock_timeout', ${CREATE_LOCK_TIMEOUT}, true)`,
       )
+      await tx.execute(
+        sql`LOCK TABLE "ConversionEvent" IN ACCESS EXCLUSIVE MODE`,
+      )
+      const attached = await tx.execute<{ exists: boolean }>(sql`
+        SELECT EXISTS (
+          SELECT 1
+          FROM pg_inherits i
+          JOIN pg_class child ON child.oid = i.inhrelid
+          JOIN pg_class parent_table ON parent_table.oid = i.inhparent
+          WHERE parent_table.relname = 'ConversionEvent'
+            AND child.relname = ${row.name}
+        ) AS "exists"
+      `)
+      if (!attached.rows[0]?.exists) return false
+
       await tx.execute(sql`DROP TABLE ${sql.identifier(row.name)}`)
+      return true
     })
-    dropped++
+    if (didDrop) dropped++
   }
+
   return dropped
 }
 
