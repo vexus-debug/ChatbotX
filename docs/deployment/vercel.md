@@ -71,6 +71,22 @@ Vercel Daemons are in public beta. They run in production (not Preview or Develo
 
 The connected Vercel team is currently on Hobby. The Daemon beta quota is 420 GB-hours of provisioned memory per team per month. A 1 GiB instance running continuously consumes about 720 GB-hours per 30-day month and will be stopped when the quota is exhausted (approximately 17.5 days at 1 GiB). The 1 GiB setting is therefore suitable for limited development/qualification, not guaranteed 24/7 operation on Hobby. Full-month continuous service requires a plan/quota that supports the required provisioned memory; Pro usage is billed. Do not deploy the daemon until the owner has chosen the operating plan and accepted its usage cost.
 
+### Worker operating hours and pause/resume
+
+The worker can be stopped outside the hours it is needed without a new deployment. Vercel supports daemon scaling overrides through its REST API. For this deployment the daemon is named `worker` and runs in `dub1`:
+
+- Pause: `PUT /v1/projects/{projectId}/daemons/worker/instances?teamId={teamId}` with JSON body `{"dub1":0}`.
+- Resume: the same endpoint with JSON body `{"dub1":1}`.
+- The API operation is asynchronous; confirm the resulting instance count/readiness before reporting the worker as running or stopped.
+
+A future admin control can call this endpoint from a server-only route using a dedicated Vercel access token. Never expose the token to the browser or store it in a workspace record. Restrict the route to workspace/platform administrators, validate the configured project/team/daemon/region against server-side constants, and audit every start/stop. Vercel requires project update permission for scaling overrides.
+
+Operating hours should be configurable in the product, with the schedule timezone explicit (default candidate: `Africa/Lagos`). Do not hardcode the user's hours until they are chosen. Start and stop automation must be idempotent and verify the target state.
+
+Pausing the daemon pauses **all** BullMQ consumers and worker-managed listeners, not only WhatsApp. Jobs remain queued where their queue retention permits, but scheduled follow-ups, inbound WhatsApp socket delivery, retries and background automations will not execute until the worker resumes. The website remains available. Before scaling to zero, the worker must stop accepting new work and drain/close active consumers and WhatsApp sockets; on resume it must restore sessions from encrypted database state and reconnect.
+
+Scaling overrides persist across deployments. Keep the desired deployed baseline at one instance, and use explicit `0`/`1` overrides for pause/resume; do not use a reset operation as a pause because clearing overrides restores the deployed count.
+
 ### Services that still need a Vercel-native adaptation
 
 The worker is the first persistent process moved to Vercel. This does **not** mean every existing process can be placed in a Daemon:
