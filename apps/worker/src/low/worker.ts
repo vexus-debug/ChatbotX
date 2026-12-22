@@ -46,6 +46,7 @@ import { logDeliveryJobFailed } from "../temporary-file/errors"
 import { processTemporaryFileDeliveryJob } from "../temporary-file/process-job"
 import { runZaloPersonalQrLoginJob } from "../zalo-personal/qr-login"
 import { runWhatsappWebQrLoginJob, stopWhatsappWebSockets } from "../whatsapp-web/qr-login"
+import { startWhatsappWebSessionSupervisor, stopWhatsappWebSessionSupervisor } from "../whatsapp-web/session-supervisor"
 import { startZaloPersonal } from "../zalo-personal/start"
 import "../post-publish/register-feed-fetcher"
 
@@ -326,6 +327,8 @@ function startLowWorker() {
   // `low` jobs (above). Light I/O that needs an event loop no heavy job blocks,
   // which this process gives; sized by ZALO_PERSONAL_* (docs/zalo-personal.md).
   startZaloPersonal()
+  startWhatsappWebSessionSupervisor()
+  onShutdown("whatsapp-web-session-supervisor", stopWhatsappWebSessionSupervisor)
 
   // Knowledge files uploaded to Meta's agent: each streams up to 100 MB for up
   // to 10 minutes, so it has its own queue (it never takes a slot of the
