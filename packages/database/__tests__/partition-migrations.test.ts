@@ -4,6 +4,19 @@ import { describe, expect, test } from "vitest"
 
 const drizzleDir = join(import.meta.dirname, "../drizzle")
 
+const analyticsSql = readFileSync(
+  join(
+    drizzleDir,
+    "20260517074023_migrate_analytics_to_timescaledb_table/migration.sql",
+  ),
+  "utf8",
+)
+
+const agentResponseSql = readFileSync(
+  join(drizzleDir, "20261018142305_working_hours/migration.sql"),
+  "utf8",
+)
+
 const contactOnBroadcastSql = readFileSync(
   join(
     drizzleDir,
@@ -97,6 +110,21 @@ describe("partition migrations", () => {
     expect(attachmentKeepOriginalSql).toContain(
       'ALTER TABLE "Attachment" ADD COLUMN "keepOriginal" boolean',
     )
+  })
+
+  test("analytics events and hourly rollups use native PostgreSQL", () => {
+    expect(analyticsSql).not.toMatch(/timescaledb|create_hypertable|time_bucket|add_retention_policy|add_compression_policy/i)
+    expect(analyticsSql).toContain("CREATE TABLE analytics_contact_events_hourly_rollup")
+    expect(analyticsSql).toContain("CREATE TABLE analytics_bot_message_events_hourly_rollup")
+    expect(analyticsSql).toContain("CREATE TABLE analytics_conversation_events_hourly_rollup")
+    expect(analyticsSql).toContain("CREATE TABLE analytics_message_events_hourly_rollup")
+    expect(analyticsSql).toContain("NULLS NOT DISTINCT")
+    expect(analyticsSql).toContain("CREATE VIEW analytics_contact_events_hourly")
+    expect(analyticsSql).toContain("CREATE VIEW analytics_bot_message_events_hourly")
+    expect(analyticsSql).toContain("CREATE VIEW analytics_conversation_events_hourly")
+    expect(analyticsSql).toContain("CREATE VIEW analytics_message_events_hourly")
+    expect(analyticsSql).toContain("analytics_hourly_rollup_state")
+    expect(agentResponseSql).not.toMatch(/timescaledb|create_hypertable|add_retention_policy|add_compression_policy/i)
   })
 
   test("ContactOnBroadcast copy uses explicit columns and excludes generated isRead", () => {
