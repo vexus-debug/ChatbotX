@@ -14,6 +14,7 @@ export type WhatsappWebSendJobData = {
   data: {
     requestId: string
     workspaceId: string
+    contactId: string
     accountJid: string
     recipientJid: string
     text: string
