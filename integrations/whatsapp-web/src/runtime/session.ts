@@ -1,4 +1,5 @@
-import makeWASocket, { DisconnectReason, type WASocket } from "@whiskeysockets/baileys"
+import makeWASocket, { DisconnectReason, downloadMediaMessage, type WASocket } from "@whiskeysockets/baileys"
+import logger from "@chatbotx.io/logger"
 import type { WhatsappWebAuthStateStore } from "../lib/auth-state"
 import {
   toWhatsappWebIncomingMessage,
@@ -7,6 +8,8 @@ import {
   type WhatsappWebMessageStatus,
 } from "./incoming-message"
 
+export const WHATSAPP_WEB_MAX_INBOUND_MEDIA_BYTES = 25 * 1024 * 1024
+
 export type WhatsappWebSessionHandle = { socket: WASocket; stop: () => Promise<void> }
 
 /** Opens an already-paired session. Auth mutations are durably encrypted before callbacks resolve. */
@@ -14,7 +17,7 @@ export const startWhatsappWebSession = async (input: {
   auth: WhatsappWebAuthStateStore
   onConnection: (event: { type: "open" } | { type: "close"; loggedOut: boolean; statusCode: number | null }) => void | Promise<void>
   onError: (error: Error) => void | Promise<void>
-  onMessage?: (message: WhatsappWebIncomingMessage) => void | Promise<void>
+  onMessage?: (message: WhatsappWebIncomingMessage & { mediaBytes?: Buffer }) => void | Promise<void>
   onMessageStatus?: (status: WhatsappWebMessageStatus) => void | Promise<void>
 }): Promise<WhatsappWebSessionHandle> => {
   const socket = makeWASocket({
@@ -39,7 +42,21 @@ export const startWhatsappWebSession = async (input: {
     for (const message of event.messages ?? []) {
       const normalized = toWhatsappWebIncomingMessage(message)
       if (!normalized) continue
-      void Promise.resolve(input.onMessage(normalized)).catch(async (cause: unknown) => {
+      void (async () => {
+        if (normalized.media) {
+          if ((normalized.media.fileLength ?? 0) > WHATSAPP_WEB_MAX_INBOUND_MEDIA_BYTES) {
+            await input.onMessage?.({ ...normalized, text: "[media exceeds the 25 MiB inbound limit]" })
+            continue
+          }
+          const bytes = await downloadMediaMessage(message, "buffer", { maxContentLength: WHATSAPP_WEB_MAX_INBOUND_MEDIA_BYTES, maxBodyLength: WHATSAPP_WEB_MAX_INBOUND_MEDIA_BYTES }, {
+            logger,
+            reuploadRequest: socket.updateMediaMessage,
+          })
+          await input.onMessage?.({ ...normalized, mediaBytes: Buffer.from(bytes) })
+        } else {
+          await input.onMessage?.(normalized)
+        }
+      })().catch(async (cause: unknown) => {
         const error = cause instanceof Error ? cause : new Error("WhatsApp inbound message callback failed", { cause })
         await reportError(error, false)
       })
