@@ -69,6 +69,7 @@ const sendText = async (input: {
     const job = await enqueueWhatsappWebText({
       requestId: input.requestId,
       workspaceId: input.workspaceId,
+      contactId: input.contact.id,
       accountJid: input.ctx.auth.accountJid,
       recipientJid: input.contact.sourceId,
       text: input.text,
