@@ -20,7 +20,7 @@ export const ATTACHMENT_CREATED_AT_MARGIN_MS = 60_000
 
 /**
  * The one predicate that selects the attachments of a set of messages, shared
- * by the rows query and the counts query. `Attachment` is a hypertable chunked
+ * by the rows query and the counts query. `Attachment` is range-partitioned
  * by its own `createdAt`. The lower `createdAt` bound enables PostgreSQL
  * partition pruning for older months, while workspace and conversation scope
  * preserve the tenant boundary. An attachment carrying another workspace's
