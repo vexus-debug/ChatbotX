@@ -230,7 +230,6 @@ const deleteMessagesAndAttachments = async (
   conversationIds: string[],
   tx: DatabaseClient = db,
 ): Promise<number> => {
-  await liftDecompressionLimit(tx)
   const [messages, attachments] = await Promise.all([
     tx
       .delete(messageModel)
