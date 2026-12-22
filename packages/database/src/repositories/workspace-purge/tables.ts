@@ -165,7 +165,7 @@ export const PARTITIONED_WORKSPACE_TABLES = [
   },
 ] as const
 
-export const WORKSPACE_ANALYTICS_HYPERTABLES = [
+export const WORKSPACE_ANALYTICS_EVENT_TABLES = [
   "AnalyticsAgentResponseEvent",
   "AnalyticsBotMessageEvent",
   "AnalyticsContactEvent",
@@ -249,12 +249,12 @@ export const NO_FK_WORKSPACE_TABLES = [
 export type HeavyWorkspaceTable = (typeof HEAVY_WORKSPACE_TABLES)[number]
 export type PartitionedWorkspaceTable =
   (typeof PARTITIONED_WORKSPACE_TABLES)[number]
-export type WorkspaceAnalyticsHypertable =
-  (typeof WORKSPACE_ANALYTICS_HYPERTABLES)[number]
+export type WorkspaceAnalyticsEventTable =
+  (typeof WORKSPACE_ANALYTICS_EVENT_TABLES)[number]
 export type NoFkWorkspaceTable =
   (typeof NO_FK_WORKSPACE_TABLES)[number]["table"]
 export type WorkspacePurgeTable =
   | HeavyWorkspaceTable
   | NoFkWorkspaceTable
   | PartitionedWorkspaceTable["table"]
-  | WorkspaceAnalyticsHypertable
+  | WorkspaceAnalyticsEventTable
