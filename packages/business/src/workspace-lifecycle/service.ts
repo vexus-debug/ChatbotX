@@ -18,7 +18,7 @@ import {
   NO_FK_WORKSPACE_TABLES,
   PARTITIONED_WORKSPACE_TABLES,
   PULL_CLAIMABLE_STATUSES,
-  WORKSPACE_ANALYTICS_HYPERTABLES,
+  WORKSPACE_ANALYTICS_EVENT_TABLES,
   workspacePurgeRepository,
 } from "@chatbotx.io/database/repositories"
 import {
@@ -459,7 +459,7 @@ class WorkspaceLifecycleService extends BaseService {
     deadlineAt: number,
   ): Promise<number> {
     let deleted = 0
-    for (const table of WORKSPACE_ANALYTICS_HYPERTABLES) {
+    for (const table of WORKSPACE_ANALYTICS_EVENT_TABLES) {
       let sliceMs = ANALYTICS_SLICE_MS
       for (let batch = 0; batch < ANALYTICS_HYPERTABLE_MAX_SLICES; batch += 1) {
         assertPurgeDeadline(deadlineAt, workspaceId, table)
