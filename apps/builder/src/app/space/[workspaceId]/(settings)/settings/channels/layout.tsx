@@ -1,6 +1,7 @@
 import { getIdFromParams } from "@chatbotx.io/utils"
 import { notFound } from "next/navigation"
 import type { ReactNode } from "react"
+import Link from "next/link"
 import { ConnectLinkDialog } from "@/features/connect-links/components/connect-link-dialog"
 import { connectLinkProviders } from "@/features/connect-links/lib/link-providers"
 import { resolveVisibleChannels } from "@/lib/workspace/resolve-visible-channels"
@@ -29,7 +30,12 @@ export default async function SettingsChannelsLayout(
 
   return (
     <>
-      <div className="mb-3 flex justify-end">
+      <div className="mb-3 flex items-center justify-end gap-3">
+        {visibleChannels.includes("whatsapp") && (
+          <Link className="text-sm text-primary underline-offset-4 hover:underline" href={`/space/${workspaceId}/settings/channels/whatsappWeb`}>
+            WhatsApp Web QR accounts
+          </Link>
+        )}
         <ConnectLinkDialog
           providers={connectLinkProviders(visibleChannels)}
           workspaceId={workspaceId}
