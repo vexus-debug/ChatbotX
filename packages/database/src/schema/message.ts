@@ -60,11 +60,10 @@ export const messageModel = pgTable(
       .$defaultFn(() => createId()),
     createdAt: timestamp(timestampConfig).defaultNow().notNull(),
     updatedAt: timestamp(timestampConfig).defaultNow().notNull(),
-    // No FKs to Conversation/ContactInbox/Workspace — Message is a compressed
-    // TimescaleDB hypertable, and cascade DML into compressed chunks fails with
-    // "tuple decompression limit exceeded". Orphaned rows from contact deletes
-    // are tracked in MessageCleanup; matches the shard schema (see
-    // src/sharding/scripts/init-message-shard.sql).
+    // Message is range-partitioned by createdAt. Keep the existing cleanup
+    // lifecycle explicit: contact/workspace deletion is coordinated through
+    // MessageCleanup and repository operations rather than relying on cascades
+    // across the high-volume message history table.
     conversationId: bigintAsString().notNull(),
     contactInboxId: bigintAsString().notNull(),
     workspaceId: bigintAsString().notNull(),
