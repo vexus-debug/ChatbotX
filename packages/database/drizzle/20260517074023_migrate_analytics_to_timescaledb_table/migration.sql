@@ -106,15 +106,15 @@ ALTER TABLE "AnalyticsMessageEvent" ADD CONSTRAINT "AnalyticsMessageEvent_worksp
 -- Native PostgreSQL hourly rollups. The worker refreshes the materialized
 -- seven-day window every five minutes; views below add the raw event tail after
 -- the last successful refresh to preserve real-time aggregate semantics.
-CREATE INDEX "AnalyticsBotMessageEvent_occurredAt_retention_idx" ON "AnalyticsBotMessageEvent" ("occurredAt");
-CREATE INDEX "AnalyticsContactEvent_occurredAt_retention_idx" ON "AnalyticsContactEvent" ("occurredAt");
-CREATE INDEX "AnalyticsConversationEvent_occurredAt_retention_idx" ON "AnalyticsConversationEvent" ("occurredAt");
-CREATE INDEX "AnalyticsMessageEvent_occurredAt_retention_idx" ON "AnalyticsMessageEvent" ("occurredAt");
+CREATE INDEX "AnalyticsBotMessageEvent_occurredAt_retention_idx" ON "AnalyticsBotMessageEvent" ("occurredAt");--> statement-breakpoint
+CREATE INDEX "AnalyticsContactEvent_occurredAt_retention_idx" ON "AnalyticsContactEvent" ("occurredAt");--> statement-breakpoint
+CREATE INDEX "AnalyticsConversationEvent_occurredAt_retention_idx" ON "AnalyticsConversationEvent" ("occurredAt");--> statement-breakpoint
+CREATE INDEX "AnalyticsMessageEvent_occurredAt_retention_idx" ON "AnalyticsMessageEvent" ("occurredAt");--> statement-breakpoint
 --> statement-breakpoint
 CREATE TABLE analytics_hourly_rollup_state (
   id boolean PRIMARY KEY DEFAULT TRUE CHECK (id),
   refreshed_until timestamptz
-);
+);--> statement-breakpoint
 INSERT INTO analytics_hourly_rollup_state (id, refreshed_until) VALUES (TRUE, NULL);
 
 CREATE TABLE analytics_contact_events_hourly_rollup (
@@ -127,11 +127,11 @@ CREATE TABLE analytics_contact_events_hourly_rollup (
   source text,
   "adminId" bigint,
   count bigint NOT NULL
-);
+);--> statement-breakpoint
 CREATE UNIQUE INDEX analytics_contact_events_hourly_rollup_key
   ON analytics_contact_events_hourly_rollup
   (bucket, "workspaceId", "eventType", channel, "senderType", country, source, "adminId")
-  NULLS NOT DISTINCT;
+  NULLS NOT DISTINCT;--> statement-breakpoint
 CREATE INDEX analytics_contact_events_hourly_rollup_workspace_bucket_idx
   ON analytics_contact_events_hourly_rollup ("workspaceId", bucket);
 
@@ -144,11 +144,11 @@ CREATE TABLE analytics_bot_message_events_hourly_rollup (
   result "analyticsBotResult",
   "aiProvider" text,
   count bigint NOT NULL
-);
+);--> statement-breakpoint
 CREATE UNIQUE INDEX analytics_bot_message_events_hourly_rollup_key
   ON analytics_bot_message_events_hourly_rollup
   (bucket, "workspaceId", "hasResponse", "responseType", "routeType", result, "aiProvider")
-  NULLS NOT DISTINCT;
+  NULLS NOT DISTINCT;--> statement-breakpoint
 CREATE INDEX analytics_bot_message_events_hourly_rollup_workspace_bucket_idx
   ON analytics_bot_message_events_hourly_rollup ("workspaceId", bucket);
 
@@ -158,11 +158,11 @@ CREATE TABLE analytics_conversation_events_hourly_rollup (
   "eventType" "analyticsConversationEventType" NOT NULL,
   "toAssignee" bigint,
   count bigint NOT NULL
-);
+);--> statement-breakpoint
 CREATE UNIQUE INDEX analytics_conversation_events_hourly_rollup_key
   ON analytics_conversation_events_hourly_rollup
   (bucket, "workspaceId", "eventType", "toAssignee")
-  NULLS NOT DISTINCT;
+  NULLS NOT DISTINCT;--> statement-breakpoint
 CREATE INDEX analytics_conversation_events_hourly_rollup_workspace_bucket_idx
   ON analytics_conversation_events_hourly_rollup ("workspaceId", bucket);
 
@@ -174,11 +174,11 @@ CREATE TABLE analytics_message_events_hourly_rollup (
   "senderType" "analyticsContactSenderType",
   "adminId" bigint,
   count bigint NOT NULL
-);
+);--> statement-breakpoint
 CREATE UNIQUE INDEX analytics_message_events_hourly_rollup_key
   ON analytics_message_events_hourly_rollup
   (bucket, "workspaceId", "eventType", channel, "senderType", "adminId")
-  NULLS NOT DISTINCT;
+  NULLS NOT DISTINCT;--> statement-breakpoint
 CREATE INDEX analytics_message_events_hourly_rollup_workspace_bucket_idx
   ON analytics_message_events_hourly_rollup ("workspaceId", bucket);
 
