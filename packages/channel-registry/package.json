@@ -62,7 +62,8 @@
     "@chatbotx.io/sdk": "workspace:*",
     "@chatbotx.io/utils": "workspace:*",
     "@chatbotx.io/worker-config": "workspace:*",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "@chatbotx.io/integration-whatsapp-web": "workspace:*"
   },
   "devDependencies": {
     "@chatbotx.io/typescript-config": "workspace:*",
