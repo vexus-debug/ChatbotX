@@ -6,7 +6,6 @@ import {
   db,
   eq,
   inArray,
-  liftDecompressionLimit,
   sql,
 } from "../../client"
 import { attachmentModel, messageModel } from "../../schema"
@@ -199,10 +198,6 @@ const deleteAnalyticsSlice = async (
   to: Date,
   tx: DatabaseClient = db,
 ): Promise<number> => {
-  // ConversionEvent remains Timescale-backed until its separate conversion-history migration.
-  if (table === "ConversionEvent") {
-    await liftDecompressionLimit(tx)
-  }
   const result = await tx.execute<Record<string, unknown>>(sql`
     DELETE FROM ${quotedTable(table)}
     WHERE "workspaceId" = ${workspaceId}
