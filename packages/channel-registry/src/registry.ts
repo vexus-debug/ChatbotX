@@ -3,6 +3,7 @@ import {
   type IntegrationContext,
   inboxService,
   integrationSmsService,
+  integrationWhatsappWebService,
   integrationThreadsService,
   workspaceService,
 } from "@chatbotx.io/business"
@@ -321,6 +322,19 @@ export const integrationService = {
   getIntegrationFromContactInbox: async (
     contactInbox: ContactInboxRoute,
   ): Promise<IntegrationRow> => {
+    if (contactInbox.channel === "whatsapp") {
+      const webAccount = await integrationWhatsappWebService.findByInboxId({ inboxId: contactInbox.inboxId })
+      if (webAccount) {
+        return {
+          id: webAccount.id,
+          inboxId: webAccount.inboxId,
+          workspaceId: webAccount.workspaceId,
+          type: "whatsappWeb",
+          auth: { authType: "custom", accountJid: webAccount.accountJid } as AuthValue,
+        }
+      }
+    }
+
     if (contactInbox.channel === "threads") {
       const integrationRow = await integrationThreadsService.findByInboxId(
         contactInbox.inboxId,
@@ -418,6 +432,8 @@ export async function resolveIntegrationContextFromContactInbox(args: {
 
   const integrationRow =
     await integrationService.getIntegrationFromContactInbox(args.contactInbox)
+  const resolvedType = integrationRow.type === "whatsappWeb" ? "whatsappWeb" : args.contactInbox.channel
+  integration = getRegisteredIntegration(resolvedType) ?? integration
 
   if (
     args.contactInbox.channel === "instagram" &&
@@ -431,7 +447,7 @@ export async function resolveIntegrationContextFromContactInbox(args: {
     integrationRow,
     ctx: await buildContext({
       workspaceId: args.workspaceId,
-      integrationType: args.contactInbox.channel,
+      integrationType: resolvedType,
       integration: integrationRow,
     }),
   }
