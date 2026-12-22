@@ -61,7 +61,7 @@ class IntegrationWhatsappWebService extends BaseService {
 
   /** Finalizes a successful QR login and creates Inbox, encrypted auth and Connection atomically. */
   async createFromQr(input: {
-    workspaceId: string; ownerId: string; integrationId: string
+    workspaceId: string; ownerId: string; actorUserId: string; integrationId: string
     accountJid: string; auth: EncryptedData; profile: WhatsappWebProfile
   }): Promise<{ integrationId: string; inboxId: string }> {
     const integrationId = input.integrationId
@@ -85,6 +85,7 @@ class IntegrationWhatsappWebService extends BaseService {
           workspaceId: input.workspaceId, provider: integrationTypes.enum.whatsappWeb,
           kind: "channel", channel: "whatsapp", inboxId: inbox.id,
           sourceId: input.accountJid, displayName: input.profile.displayName,
+          createdBy: input.actorUserId,
           status: "needs_reauth", statusReason: "token_revoked",
         }).returning({ id: connectionModel.id })
         await connectionStateService.transition({
@@ -130,6 +131,13 @@ class IntegrationWhatsappWebService extends BaseService {
         })
       }),
     )
+  }
+
+  /** Persists a Signal-key or credential mutation without changing connection metadata. */
+  async saveEncryptedSession(input: { id: string; workspaceId: string; auth: EncryptedData }): Promise<void> {
+    const [row] = await db.update(integrationWhatsappWebModel).set({ auth: input.auth })
+      .where(byIdInWorkspace(input)).returning({ id: integrationWhatsappWebModel.id })
+    if (!row) throw notFoundException("WhatsApp Web account not found")
   }
 
   /** Persists an already encrypted Baileys auth-state snapshot from the auth store. */
