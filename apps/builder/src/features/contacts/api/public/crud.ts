@@ -310,7 +310,7 @@ export const contactsCrudPublicRouter = {
     )
     .errors(possibleErrorsOnUpdatingContact)
     .handler(async ({ context, input }) => {
-      const { identifier, smsOptIn, ...fields } = input
+      const { identifier, smsOptIn, whatsappWebOptIn, ...fields } = input
       const contactId = await contactIdFor(context, identifier)
       if (smsOptIn !== undefined) {
         await contactService.setSmsOptIn({
@@ -321,7 +321,16 @@ export const contactsCrudPublicRouter = {
           actor: { apiTokenId: context.apiToken?.id },
         })
       }
-      if (smsOptIn !== undefined && Object.keys(fields).length === 0) {
+      if (whatsappWebOptIn !== undefined) {
+        await contactService.setWhatsappWebOptIn({
+          workspaceId: context.workspace.id,
+          id: contactId,
+          value: whatsappWebOptIn === "true",
+          source: "publicApi",
+          actor: { apiTokenId: context.apiToken?.id },
+        })
+      }
+      if ((smsOptIn !== undefined || whatsappWebOptIn !== undefined) && Object.keys(fields).length === 0) {
         return
       }
       await contactService.updateFieldsAndCustomFields(
