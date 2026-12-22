@@ -95,7 +95,7 @@ export class MessageStatsRepository extends BaseRepository {
 
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket('1 minute', "occurredAt") AS bucket,
+        date_bin('1 minute', "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
         "eventType",
         COUNT(*)::int AS count,
         COUNT(DISTINCT "contactId")::int AS "uniqueContacts"
@@ -140,12 +140,12 @@ export class MessageStatsRepository extends BaseRepository {
           )})`
         : sql``
 
-    // The hourly cagg carries no `inboxId`; a filtered read buckets the raw
+    // The hourly rollup view carries no `inboxId`; a filtered read buckets the raw
     // hypertable by hour instead and keeps the same output shape.
     const query = hasAnalyticsFilter(props)
       ? sql`
           SELECT
-            time_bucket('1 hour', "occurredAt") AS bucket,
+            date_bin('1 hour', "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
             "eventType",
             COUNT(*)::int AS count
           FROM "AnalyticsMessageEvent"
@@ -158,7 +158,7 @@ export class MessageStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 hour', bucket) AS bucket,
+            date_bin('1 hour', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
             "eventType",
             SUM(count)::int AS count
           FROM analytics_message_events_hourly
@@ -210,7 +210,7 @@ export class MessageStatsRepository extends BaseRepository {
     const query = shouldUseCagg(props)
       ? sql`
           SELECT
-            time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
             "eventType",
             SUM(count)::int AS count
           FROM analytics_message_events_hourly
@@ -223,7 +223,7 @@ export class MessageStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
             "eventType",
             COUNT(*)::int AS count
           FROM "AnalyticsMessageEvent"
@@ -273,10 +273,10 @@ export class MessageStatsRepository extends BaseRepository {
           )})`
         : sql``
 
-    // Month granularity always > 7 days — use raw hypertable
+    // Month granularity always > 7 days — use raw PostgreSQL event table
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket('1 month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+        date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
         "eventType",
         COUNT(*)::int AS count
       FROM "AnalyticsMessageEvent"
@@ -321,7 +321,7 @@ export class MessageStatsRepository extends BaseRepository {
       useMonth || !shouldUseCagg(props)
         ? sql`
             SELECT
-              time_bucket(${interval}, "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc(${useMonth ? sql`'month'` : sql`'day'`}, "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
               "channel",
               "senderType",
               COUNT(*)::int AS count
@@ -336,7 +336,7 @@ export class MessageStatsRepository extends BaseRepository {
           `
         : sql`
             SELECT
-              time_bucket(${interval}, bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc(${useMonth ? sql`'month'` : sql`'day'`}, bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
               "channel",
               "senderType",
               SUM(count)::int AS count
