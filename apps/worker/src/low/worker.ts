@@ -37,7 +37,7 @@ import { deferOnLockContention } from "../lib/lock-contention-deferral"
 import { logger } from "../lib/logger"
 import { resolveWorkspaceId } from "../lib/resolve-workspace-id"
 import { runJobWithAuditContext } from "../lib/run-job-with-audit-context"
-import { runWorker } from "../lib/shutdown"
+import { onShutdown, runWorker } from "../lib/shutdown"
 import { processPostPublishJob } from "../post-publish/process-job"
 import { recheckPublishDestinationScopes } from "../publish-destination/recheck-scopes"
 import { processReconnectPublishFanOut } from "../publish-destination/reconnect-fan-out"
@@ -45,6 +45,7 @@ import { refreshPublishDestinationAvatar } from "../publish-destination/refresh-
 import { logDeliveryJobFailed } from "../temporary-file/errors"
 import { processTemporaryFileDeliveryJob } from "../temporary-file/process-job"
 import { runZaloPersonalQrLoginJob } from "../zalo-personal/qr-login"
+import { runWhatsappWebQrLoginJob, stopWhatsappWebSockets } from "../whatsapp-web/qr-login"
 import { startZaloPersonal } from "../zalo-personal/start"
 import "../post-publish/register-feed-fetcher"
 
@@ -156,6 +157,10 @@ async function processLowJob(
           }
           case LowJobAction.zaloPersonalQrLogin: {
             await runZaloPersonalQrLoginJob(job, token, jobData.data)
+            return
+          }
+          case LowJobAction.whatsappWebQrLogin: {
+            await runWhatsappWebQrLoginJob(job, token, jobData.data)
             return
           }
           case LowJobAction.liveVideoStatusChange: {
@@ -343,3 +348,4 @@ function startLowWorker() {
 }
 
 runWorker("low", startLowWorker)
+onShutdown("whatsapp-web-sockets", stopWhatsappWebSockets)
