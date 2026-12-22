@@ -16,6 +16,7 @@ export const queueNames = z.enum([
   "callTranscription",
   "profileSnapshot",
   "whatsappVoipSignaling",
+  "whatsappWebSend",
   "low",
   "leaderboard",
   "marketingMessage",
