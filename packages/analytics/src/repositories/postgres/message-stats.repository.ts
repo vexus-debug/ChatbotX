@@ -210,7 +210,7 @@ export class MessageStatsRepository extends BaseRepository {
     const query = shouldUseCagg(props)
       ? sql`
           SELECT
-            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             "eventType",
             SUM(count)::int AS count
           FROM analytics_message_events_hourly
@@ -223,7 +223,7 @@ export class MessageStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             "eventType",
             COUNT(*)::int AS count
           FROM "AnalyticsMessageEvent"
@@ -276,7 +276,7 @@ export class MessageStatsRepository extends BaseRepository {
     // Month granularity always > 7 days — use raw PostgreSQL event table
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+        date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
         "eventType",
         COUNT(*)::int AS count
       FROM "AnalyticsMessageEvent"
@@ -321,7 +321,7 @@ export class MessageStatsRepository extends BaseRepository {
       useMonth || !shouldUseCagg(props)
         ? sql`
             SELECT
-              date_trunc(${useMonth ? sql`'month'` : sql`'day'`}, "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc(${useMonth ? sql`'month'` : sql`'day'`}, "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
               "channel",
               "senderType",
               COUNT(*)::int AS count
@@ -336,7 +336,7 @@ export class MessageStatsRepository extends BaseRepository {
           `
         : sql`
             SELECT
-              date_trunc(${useMonth ? sql`'month'` : sql`'day'`}, bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc(${useMonth ? sql`'month'` : sql`'day'`}, bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
               "channel",
               "senderType",
               SUM(count)::int AS count
