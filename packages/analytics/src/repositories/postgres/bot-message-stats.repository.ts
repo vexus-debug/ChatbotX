@@ -14,7 +14,7 @@ import {
   fillBotMessageStatsMonthSeries,
   getUtcDayKey,
   iterateTzDays,
-  shouldUseCagg,
+  shouldUseHourlyRollup,
   shouldUseMonthlyGranularity,
 } from "../../lib/time-series"
 import type {
@@ -150,7 +150,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     }
 
     if (granularity === "day") {
-      const query = shouldUseCagg(props)
+      const query = shouldUseHourlyRollup(props)
         ? sql`
             SELECT
               date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -239,7 +239,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     const eventFilter = buildEventFilter(props)
 
     if (granularity === "day") {
-      const query = shouldUseCagg(props)
+      const query = shouldUseHourlyRollup(props)
         ? sql`
             SELECT
               date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -362,7 +362,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     const eventFilter = buildEventFilter(props)
 
     if (granularity === "day") {
-      const query = shouldUseCagg(props)
+      const query = shouldUseHourlyRollup(props)
         ? sql`
             SELECT
               date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -475,7 +475,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     const { workspaceId, from, to } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             "aiProvider",
