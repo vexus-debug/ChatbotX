@@ -28,6 +28,7 @@ export const processWhatsappWebQrLogin = async (sessionId: string): Promise<void
   }
   const controller = new AbortController()
   activeControllers.add(controller)
+  let stopQrSocket: (() => Promise<void>) | null = null
   const cancelPoll = setInterval(() => {
     void whatsappWebQrSessionStore.isCancelRequested(sessionId)
       .then((cancelled) => { if (cancelled) controller.abort() })
@@ -53,6 +54,12 @@ export const processWhatsappWebQrLogin = async (sessionId: string): Promise<void
       },
       onError: async (error) => logger.error({ err: normalizeError(error), workspaceId: session.workspaceId }, "WhatsApp Web QR socket persistence failed"),
     })
+    stopQrSocket = result.stop
+    // Cancellation can race with the final connection event. Do not persist a
+    // new connection if the user cancelled while the QR was being scanned.
+    if (controller.signal.aborted || await whatsappWebQrSessionStore.isCancelRequested(sessionId)) {
+      throw new WhatsappWebQrLoginError("cancelled", "QR login cancelled")
+    }
     const encryptedAuth = await whatsappWebQrSessionStore.getEncryptedAuth<NonNullable<typeof encryptedState>>(sessionId)
     if (!encryptedAuth) throw new Error("WhatsApp Web auth state was not persisted before pairing completed")
     const profile = { displayName: result.socket.user?.name?.trim() || result.accountJid, profilePictureUrl: null }
@@ -70,6 +77,7 @@ export const processWhatsappWebQrLogin = async (sessionId: string): Promise<void
     // supervisor takes ownership by restoring the durable session, avoiding a
     // second unleased socket and making recovery identical after worker restart.
     await result.stop()
+    stopQrSocket = null
     const { sweepWhatsappWebSessions } = await import("./session-supervisor")
     await sweepWhatsappWebSessions()
     logger.info({ workspaceId: session.workspaceId, integrationId: connected.integrationId }, "WhatsApp Web account connected by QR")
@@ -85,6 +93,9 @@ export const processWhatsappWebQrLogin = async (sessionId: string): Promise<void
     if (reason === "failed") logger.error({ err: normalizeError(error), workspaceId: session.workspaceId }, "WhatsApp Web QR login failed")
     await whatsappWebQrSessionStore.deleteEncryptedAuth(sessionId).catch(() => undefined)
   } finally {
+    // A QR socket must never outlive its job, including DB finalization errors
+    // or worker shutdown while the connected account is being persisted.
+    await stopQrSocket?.().catch(() => undefined)
     clearInterval(cancelPoll)
     activeControllers.delete(controller)
   }
