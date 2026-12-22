@@ -86,7 +86,7 @@ export function shouldUseHourlyRollup(props: FilteredTimeRangeQuery): boolean {
 }
 
 /** @deprecated Use shouldUseHourlyRollup; retained for package consumers. */
-export const shouldUseHourlyRollup = shouldUseHourlyRollup
+export const shouldUseCagg = shouldUseHourlyRollup
 
 export function getUtcDayKey(date: Date | string | number): string {
   return toDate(date).toISOString().slice(0, 10)
