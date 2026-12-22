@@ -77,7 +77,7 @@ export function shouldUseMonthlyGranularity(props: TimeRangeQuery): boolean {
 //
 // We use 6 days (not 7) as the threshold to give a 1-day buffer against the
 // hourly rollup refresh lag and the 120-second Redis cache TTL. A query that uses the
-// cagg now will still be within the materialized window when the cache expires.
+// hourly rollup view will still be within the refreshed window when the cache expires.
 //
 // Filtered reads (channel / inbox) always take the raw-table path: the hourly rollup views
 // carry no `inboxId`, and conversation/bot-message rollups carry no `channel`.
@@ -86,7 +86,7 @@ export function shouldUseHourlyRollup(props: FilteredTimeRangeQuery): boolean {
 }
 
 /** @deprecated Use shouldUseHourlyRollup; retained for package consumers. */
-export const shouldUseCagg = shouldUseHourlyRollup
+export const shouldUseHourlyRollup = shouldUseHourlyRollup
 
 export function getUtcDayKey(date: Date | string | number): string {
   return toDate(date).toISOString().slice(0, 10)
