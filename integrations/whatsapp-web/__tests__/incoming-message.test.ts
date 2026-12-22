@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { toWhatsappWebIncomingMessage } from "../src/runtime/incoming-message"
+import {
+  toWhatsappWebIncomingMessage,
+  toWhatsappWebMessageStatus,
+} from "../src/runtime/incoming-message"
 
 describe("toWhatsappWebIncomingMessage", () => {
   it("normalizes direct text messages and seconds timestamps", () => {
@@ -10,7 +13,7 @@ describe("toWhatsappWebIncomingMessage", () => {
       pushName: "Ada",
     })).toEqual({
       messageId: "m1", contactJid: "2348000000000@s.whatsapp.net", fromSelf: false,
-      senderName: "Ada", timestampMs: 1_700_000_000,  messageType: "text", text: "Hello", media: null,
+      senderName: "Ada", timestampMs: 1_700_000_000_000, messageType: "text", text: "Hello", media: null,
     })
   })
 
@@ -40,5 +43,25 @@ describe("toWhatsappWebIncomingMessage", () => {
   it("drops incomplete provider events", () => {
     expect(toWhatsappWebIncomingMessage({ key: { remoteJid: "234@s.whatsapp.net" }, message: { conversation: "x" } })).toBeNull()
     expect(toWhatsappWebIncomingMessage({ key: { id: "x" }, message: { conversation: "x" } })).toBeNull()
+  })
+})
+
+
+describe("toWhatsappWebMessageStatus", () => {
+  const key = { id: "out-1", remoteJid: "2348000000000@s.whatsapp.net", fromMe: true }
+
+  it("maps delivery, read and playback receipts", () => {
+    expect(toWhatsappWebMessageStatus({ key, update: { status: 3 } })).toEqual({
+      messageId: "out-1", recipientJid: key.remoteJid, status: "delivered",
+    })
+    expect(toWhatsappWebMessageStatus({ key, update: { status: 4 } })?.status).toBe("read")
+    expect(toWhatsappWebMessageStatus({ key, update: { status: 5 } })?.status).toBe("read")
+  })
+
+  it("maps provider errors and ignores non-final or inbound updates", () => {
+    expect(toWhatsappWebMessageStatus({ key, update: { status: 0 } })?.status).toBe("failed")
+    expect(toWhatsappWebMessageStatus({ key, update: { status: 2 } })).toBeNull()
+    expect(toWhatsappWebMessageStatus({ key: { ...key, fromMe: false }, update: { status: 3 } })).toBeNull()
+    expect(toWhatsappWebMessageStatus({ key: { ...key, remoteJid: "123@g.us" }, update: { status: 3 } })).toBeNull()
   })
 })
