@@ -18,7 +18,7 @@ export async function refreshHourlyAnalyticsRollups(): Promise<void> {
     // Computing now() separately would create a small uncovered interval.
     const bounds = await tx.execute<{ startAt: Date; refreshUntil: Date }>(sql`
       SELECT
-        date_trunc('hour', now() - interval '7 days') AS "startAt",
+        date_trunc('hour', now() - interval '7 days', 'UTC') AS "startAt",
         now() - interval '1 minute' AS "refreshUntil"
     `)
     const { startAt, refreshUntil } = bounds.rows[0]
