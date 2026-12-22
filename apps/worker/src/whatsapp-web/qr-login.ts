@@ -14,12 +14,8 @@ const QR_LOGIN_DEFER_MS = 5_000
 const MAX_RUNNING_LOGINS = 2
 let runningLogins = 0
 const activeControllers = new Set<AbortController>()
-const activeSockets = new Map<string, { stop: () => Promise<void> }>()
 
 export const stopWhatsappWebSockets = async (): Promise<void> => {
-  const sockets = [...activeSockets.values()]
-  activeSockets.clear()
-  await Promise.allSettled(sockets.map(({ stop }) => stop()))
   for (const controller of activeControllers) controller.abort()
 }
 
@@ -70,9 +66,12 @@ export const processWhatsappWebQrLogin = async (sessionId: string): Promise<void
     await whatsappWebQrSessionStore.update(sessionId, {
       status: "connected", integrationId: connected.integrationId, inboxId: connected.inboxId,
     })
-    const prior = activeSockets.get(connected.integrationId)
-    if (prior) await prior.stop()
-    activeSockets.set(connected.integrationId, { stop: result.stop })
+    // The QR socket only establishes and persists credentials. The lease-based
+    // supervisor takes ownership by restoring the durable session, avoiding a
+    // second unleased socket and making recovery identical after worker restart.
+    await result.stop()
+    const { sweepWhatsappWebSessions } = await import("./session-supervisor")
+    await sweepWhatsappWebSessions()
     logger.info({ workspaceId: session.workspaceId, integrationId: connected.integrationId }, "WhatsApp Web account connected by QR")
   } catch (error) {
     const reason = controller.signal.aborted || (error instanceof WhatsappWebQrLoginError && error.reason === "cancelled")
