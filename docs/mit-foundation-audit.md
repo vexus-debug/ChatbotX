@@ -113,3 +113,51 @@ The independent design must state its isolation invariant explicitly (for exampl
 ### Phase 1B continuation outcome
 
 The three schema imports and their actual columns/constraints are now confirmed. The MIT-only boundary remains blocked by core-schema coupling. No schema or runtime code was changed in this continuation because a speculative replacement would risk data isolation and existing product behaviour. The next safe implementation unit is a full import/consumer map for User, Workspace and Template tenant fields, followed by a newly authored model and migration plan. No live database, deployment or merge was touched.
+
+
+### Phase 1B — broader consumer map (2026-12-22)
+
+The next dependency pass found additional direct schema coupling and mapped the main runtime consumers. This review used GitHub code-search results against the upstream source commit on which the fork branch is based, then opened and inspected the relevant files in the fork branch. The fork's current implementation source is unchanged from that base commit; the branch additions to date are the audit documents.
+
+#### Additional direct restricted schema imports
+
+The dependency list is broader than the first three files:
+
+- `packages/database/src/schema/auth-account.ts` imports the restricted tenant model and stores a tenant stamp on provider identity rows. The stamp participates in the provider/account identity index, so tenant separation affects social login and account linking.
+- `packages/database/src/schema/template-store.ts` imports the restricted tenant model. Template store categories and listings are tenant-owned, uniquely keyed and indexed by tenant.
+- Previously confirmed: `auth-user.ts`, `workspace.ts` and `template.ts` import the restricted tenant model.
+- `packages/database/src/relations/user.ts`, `workspace.ts` and `template.ts` reference tenant relations through the general schema namespace.
+- `packages/database/src/types.ts` exports enterprise model types and therefore needs an explicit MIT-safe public type surface.
+
+This adds two direct schema modules to the replacement inventory: `auth-account.ts` and `template-store.ts`.
+
+#### Runtime consumer map
+
+| Area | Confirmed consumers | Behaviour that must be preserved or deliberately excluded |
+|---|---|---|
+| Authentication and account identity | `packages/auth/src/tenant-context.ts`, `server.ts`, `signup-gate.ts`, `provisioning.ts`, `packages/database/src/repositories/user/repository.ts`, `apps/builder/src/lib/tenant/request-tenant.ts`, auth middleware | Host-to-account boundary resolution, per-boundary email uniqueness, provider identity isolation, account provisioning, OAuth callback recovery, invitations, sign-up gates and safe fallback behaviour. |
+| Workspace ownership and access | `packages/business/src/workspace/service.ts`, `packages/database/src/repositories/workspace/repository.ts`, workspace relations, builder workspace APIs and token middleware | Workspace creation/listing, owner-derived scope, membership checks, host visibility, account-token principals, support access, workspace deletion and lifecycle jobs. |
+| Template sharing and installation | `packages/business/src/template/tenant-gate.ts`, `installability.ts`, `template-save.ts`, `store.service.ts`, template repositories and builder template APIs | Same-boundary template install, explicitly public/platform template distribution, cross-boundary denial, tenant-specific store categories/listings, install snapshots, default templates and public store visibility. |
+| Integrations and credentials | `packages/database/src/repositories/integration-whatsapp/repository.ts`, platform credential owner resolution, OAuth/MCP auth and integration routes | Credential owner selection and provider identity routing must not become cross-account access paths when the white-label layer is removed. |
+| Quotas and lifecycle | user-quota, quota-enforcement, message-usage, workspace-bot-message-usage services and worker quota sync | The commercial plan/quota implementation is restricted and must be excluded or independently specified. Workspace/account lifecycle still needs safe deletion and cleanup behaviour. |
+| Platform-only functions | platform settings/admin, custom domains, tenant help, default-template administration, support-access and reseller provisioning | These are commercial/white-label capabilities, not automatically part of the MIT CRM baseline. Exclude them from MIT entry points unless a separately designed replacement is explicitly required. |
+
+The search inventory found 349 indexed `tenantId` references in the upstream base source and 91 `ROOT_TENANT_ID` references. These counts include documentation, tests and migrations as well as runtime code; they are a scope indicator, not a count of files that should all be rewritten. The targeted search for `tenantModel` returned 46 indexed matches, including schema, relation, repository, service and test files.
+
+#### Key implementation consequences
+
+1. **The tenant boundary is not equivalent to workspace ownership.** A reseller owner can have platform/root workspaces and separate reseller-tenant workspaces; sub-accounts inherit the reseller tenant. Workspace creation uses both the actor's ownership state and trusted host context. A replacement that simply assigns every workspace to `ownerId` would change behaviour and could break credential routing.
+2. **Auth identity is boundary-scoped.** User email and OAuth provider identity can exist separately in different tenants. The Better Auth adapter adds tenant predicates to email and provider identity lookups and stamps inserted User/Account rows. The replacement must explicitly choose global identity or boundary-scoped identity and include a safe account-linking/migration strategy.
+3. **Template distribution has an explicit trust rule.** The existing product distinguishes same-tenant templates from platform templates that can be installed across tenants. A generic workspace-only model must either deliberately retain a public/shared template capability or remove cross-workspace distribution; it cannot silently permit arbitrary cross-account copies.
+4. **Template store is independently tenant-partitioned.** Category and listing records are not just cosmetic UI. They have tenant-scoped uniqueness, locks, versioning and listing visibility rules.
+5. **Lifecycle jobs rely on tenant grouping.** Account deletion, workspace deletion, quota reconciliation and scheduled cleanup contain tenant-aware paths. Any new model must include background-worker and deletion semantics, not just request middleware.
+6. **The default application schema barrel remains unsafe.** It exports the restricted enterprise schema; relations and inferred types also expose commercial models. This must be resolved at package boundaries, not by adding a second barrel while core schema files still import restricted modules.
+
+#### Phase 1B work completed in this pass
+
+- Confirmed two more direct schema imports (`auth-account.ts` and `template-store.ts`).
+- Inspected the tenant-aware auth context and Better Auth adapter, request-host resolver, workspace service/repository, template install gate/save path and template-store service.
+- Categorised the consumer graph into authentication, workspaces, templates, integrations/credentials, quotas/lifecycle and platform-only functions.
+- Documented why a simplistic ownerId-only replacement is unsafe.
+
+No runtime code was changed. The next safe unit is to decide the MIT product's supported identity and sharing semantics, then create a fresh model and migration design that covers all listed consumers. A live database migration or broad schema rewrite is not appropriate before that design and its tests exist.
