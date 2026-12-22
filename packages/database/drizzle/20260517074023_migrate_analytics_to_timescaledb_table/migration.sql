@@ -119,7 +119,7 @@ INSERT INTO analytics_hourly_rollup_state (id, refreshed_until) VALUES (TRUE, NU
 
 CREATE TABLE analytics_contact_events_hourly_rollup (
   bucket timestamptz NOT NULL,
-  "workspaceId" bigint NOT NULL,
+  "workspaceId" bigint NOT NULL REFERENCES "Workspace"("id") ON DELETE CASCADE,
   "eventType" "analyticsContactEventType" NOT NULL,
   channel text,
   "senderType" "analyticsContactSenderType",
@@ -137,7 +137,7 @@ CREATE INDEX analytics_contact_events_hourly_rollup_workspace_bucket_idx
 
 CREATE TABLE analytics_bot_message_events_hourly_rollup (
   bucket timestamptz NOT NULL,
-  "workspaceId" bigint NOT NULL,
+  "workspaceId" bigint NOT NULL REFERENCES "Workspace"("id") ON DELETE CASCADE,
   "hasResponse" boolean NOT NULL,
   "responseType" "analyticsBotResponseType",
   "routeType" "analyticsBotRouteType",
@@ -154,7 +154,7 @@ CREATE INDEX analytics_bot_message_events_hourly_rollup_workspace_bucket_idx
 
 CREATE TABLE analytics_conversation_events_hourly_rollup (
   bucket timestamptz NOT NULL,
-  "workspaceId" bigint NOT NULL,
+  "workspaceId" bigint NOT NULL REFERENCES "Workspace"("id") ON DELETE CASCADE,
   "eventType" "analyticsConversationEventType" NOT NULL,
   "toAssignee" bigint,
   count bigint NOT NULL
@@ -168,7 +168,7 @@ CREATE INDEX analytics_conversation_events_hourly_rollup_workspace_bucket_idx
 
 CREATE TABLE analytics_message_events_hourly_rollup (
   bucket timestamptz NOT NULL,
-  "workspaceId" bigint NOT NULL,
+  "workspaceId" bigint NOT NULL REFERENCES "Workspace"("id") ON DELETE CASCADE,
   "eventType" "analyticsMessageEventType" NOT NULL,
   channel text,
   "senderType" "analyticsContactSenderType",
