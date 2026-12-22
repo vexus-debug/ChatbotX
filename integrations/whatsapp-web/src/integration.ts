@@ -4,12 +4,12 @@ import {
   type IncomingMessage,
   contentTypes,
   messageTypes,
-  SdkException,
   ChannelError,
   ChannelErrorCategory,
+  SdkException,
 } from "@chatbotx.io/sdk"
 import { z } from "zod"
-import { enqueueWhatsappWebText, getQueueEvents, queueNames, waitForJobResult } from "@chatbotx.io/worker-config"
+import { enqueueWhatsappWebText, getQueueEvents, queueNames } from "@chatbotx.io/worker-config"
 
 export type WhatsappWebChannelAuth = { authType: "custom"; accountJid: string }
 export type WhatsappWebConfig = { accountJid: string }
@@ -66,8 +66,7 @@ const sendText = async (input: {
       text: input.text,
       expiresAt: Date.now() + 20_000,
     })
-    return await waitForJobResult(
-      job,
+    return await job.waitUntilFinished(
       getQueueEvents(queueNames.enum.whatsappWebSend),
       30_000,
     )
