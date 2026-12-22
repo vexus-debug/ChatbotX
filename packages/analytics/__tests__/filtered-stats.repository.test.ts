@@ -35,7 +35,7 @@ const { ConversationStatsRepository } = await import(
 
 const lastQuery = () => renderSql(execute.mock.calls.at(-1)?.[0])
 
-// Old range so the cagg is never eligible on its own; "recent" below covers it.
+// Old range so the hourly rollup is never eligible on its own; "recent" below covers it.
 const old = {
   workspaceId: "ws-1",
   from: new Date("2026-01-01T00:00:00.000Z"),
@@ -58,7 +58,7 @@ beforeEach(() => {
 describe("contact stats — filtered reads", () => {
   const repository = new ContactStatsRepository()
 
-  test("hour: filtered reads the raw table, unfiltered keeps the cagg", async () => {
+  test("hour: filtered reads the raw table, unfiltered keeps the hourly rollup", async () => {
     await repository.getStatsByHour({ ...recent, ...filter })
     expect(lastQuery().text).toContain('FROM "AnalyticsContactEvent"')
     expect(lastQuery().text).toContain(FILTER_SQL)
@@ -71,7 +71,7 @@ describe("contact stats — filtered reads", () => {
     expect(lastQuery().text).not.toContain('"inboxId"')
   })
 
-  test("day: a recent filtered range skips the cagg", async () => {
+  test("day: a recent filtered range skips the hourly rollup", async () => {
     await repository.getStatsByDay({ ...recent, ...filter })
     expect(lastQuery().text).toContain('FROM "AnalyticsContactEvent"')
     expect(lastQuery().text).toContain(FILTER_SQL)
@@ -170,7 +170,7 @@ describe("bot message stats — filtered hour reads", () => {
 describe("conversation stats — filtered reads", () => {
   const repository = new ConversationStatsRepository()
 
-  test("a recent filtered range skips the cagg", async () => {
+  test("a recent filtered range skips the hourly rollup", async () => {
     await repository.getHandoffsByDay({ ...recent, ...filter })
     expect(lastQuery().text).toContain('FROM "AnalyticsConversationEvent"')
     expect(lastQuery().text).toContain(FILTER_SQL)
