@@ -193,3 +193,19 @@ Still not complete:
 - Local disposable-database migration rehearsal and runtime tests.
 
 No runtime source files or database objects were changed in this pass. The work remains Phase 1B; Phase 2 must not begin until the remaining source graph and dependency/licence scan are complete.
+
+## 12. Licensing notices and dependency-audit gate
+
+The current root `LICENSE` explicitly states that content outside the named restricted directories and third-party components is MIT-licensed, subject to each third-party component's original licence. It expressly carves out `apps/builder/src/enterprise`, which has its own ChatbotX Commercial License.
+
+The nested commercial notice was inspected in both:
+- `apps/builder/src/enterprise/LICENSE`
+- `packages/database/src/schema/enterprise/LICENSE`
+
+Both files contain the same ChatbotX Commercial License. It restricts production use of the covered software to valid commercial subscription terms, and says copying, merging, publishing, distributing, sublicensing or selling the covered software is forbidden except as expressly permitted. The MIT-only implementation must therefore avoid copying or adapting those restricted source files, not merely remove their imports. New replacements must be independently designed and authored from product requirements and public interfaces.
+
+The root `package.json` confirms a pnpm 10 monorepo, Node.js 24 requirement, TypeScript 5, and package workspaces under `apps/*`, `packages/*`, and (through `pnpm-workspace.yaml`) `integrations/*`. The workspace catalog includes a broad third-party dependency set, and root overrides/patches include `zca-js@2.2.0` with a local patch. The root licence requires third-party components to retain their own licence terms.
+
+**Not yet certified:** this pass did not enumerate and classify every resolved direct/transitive dependency, package-specific licence, binary/artifact, font/icon/media asset, copied snippet or patch. The presence of an MIT root licence does not establish that every dependency or bundled asset is MIT. Before a release can be called MIT-only, generate an SBOM from the exact pinned lockfile and review all dependency licences, notices, source patches and assets; replace or remove incompatible or unclear components. In particular, review the patched `zca-js` package's upstream licence and patch provenance before it is included in a distributable build.
+
+No commercial source was copied or moved during this documentation pass. No runtime code was changed.
