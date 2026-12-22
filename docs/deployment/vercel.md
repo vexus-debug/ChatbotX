@@ -20,7 +20,7 @@ Do not add GitHub Actions as a deployment dependency. Vercel's Git integration c
 
 ## Builder environment
 
-Configure values in Vercel Project Settings → Environment Variables. Use separate credentials and URLs for Preview and Production.
+Configure values in Vercel Project Settings â Environment Variables. Use separate credentials and URLs for Preview and Production.
 
 | Variable | Purpose |
 | --- | --- |
@@ -30,10 +30,10 @@ Configure values in Vercel Project Settings → Environment Variables. Use separ
 | `NEXT_PUBLIC_EDITION` | Set to `community` for this MIT/community deployment. Do not enable commercial editions or commercial-only code. |
 | `DATABASE_URL` | Supabase PostgreSQL connection string. Use the Supavisor transaction pooler for Builder/serverless traffic; require TLS. |
 | `DATABASE_POOL_MAX` | Set to `1` per warm Vercel function instance initially; validate aggregate connections under expected concurrency. |
-| `REDIS_URL` | Reachable managed Redis endpoint for queues/cache access. Vercel does not host Redis. |
+| `REDIS_URL` | Reachable managed Redis endpoint for queues/cache access. Vercel does not host Redis. |\n| `REALTIME_BROADCAST_SECRET` | Shared secret (at least 32 characters) used to authenticate realtime presence/broadcast operations. Set the matching value on the realtime service. |
 | `ENCRYPTION_KEY` | Unique 32-byte hex key for application secrets at rest. |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT` | Existing S3-compatible object storage configuration. Keep public and private object ACL semantics intact. |
-| Mail variables | Configure the provider and sender values required by `packages/mail/src/keys.ts`. |
+| `SMTP_SERVER` | Production SMTP URL. The code has a localhost development default; override it in hosted environments. |\n| `SMTP_FROM` | Required sender identity/address used for outgoing mail. |
 | `NEXT_PUBLIC_STORAGE_URL` | Public storage origin if it differs from the default Builder `/storage` route. |
 
 The exact required variables are also validated by the application schemas in `apps/builder/src/env.ts` and the shared database, mail and realtime key schemas. Use the root `.env.example` as the inventory, not as a source of production values. It contains development placeholders; never copy its sample secrets into Vercel.
@@ -57,7 +57,7 @@ These processes are long-running or depend on persistent sockets/isolated execut
 | Realtime gateway | `apps/realtime/docker/Dockerfile` | The uWebSockets.js gateway is a persistent socket server, not a request-scoped function. |
 | JavaScript executor | `apps/javascript-executor/docker/Dockerfile` | Uses `isolated-vm` and a dedicated process boundary; keep it private on an internal network. |
 
-Configure the same Redis topology and compatible database/storage credentials across the services that need them. Set `JAVASCRIPT_EXECUTOR_URL` and a unique `JAVASCRIPT_EXECUTOR_TOKEN` on the Worker; set the matching token on the executor. Never expose the executor publicly. Configure the realtime public URL/proxy and the internal service URL in the appropriate Builder/Worker environment before enabling those features.
+Configure the same Redis topology and compatible database/storage credentials across the services that need them. The Worker also needs the mail sender/transport values and the shared realtime secret where those features are enabled. Set `JAVASCRIPT_EXECUTOR_URL` and a unique `JAVASCRIPT_EXECUTOR_TOKEN` on the Worker; set the matching token on the executor. Never expose the executor publicly. Configure the realtime public URL/proxy and the internal service URL in the appropriate Builder/Worker environment before enabling those features.
 
 Do not attempt to run `worker all`, the realtime gateway, or the JavaScript executor as Vercel Cron Jobs or ordinary Route Handlers. Cron invocations are bounded requests and are not a substitute for queue consumers.
 
