@@ -42,6 +42,7 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 - Preserve the existing repository contract while routing the Supabase profile to the primary database only.
 - Disable and remove shard-registry provisioning, per-shard migration and shard connection configuration from the Supabase path only after all callers and tests have been mapped.
 - Do not silently delete the general sharding implementation if another supported self-hosted deployment still relies on it. Isolate it behind an explicit non-Supabase capability or remove it only after a repository-wide usage check proves it is unused.
+- The existing Timescale decompression helper and Timescale shard initializer remain confined to the optional legacy external message-shard path; the Supabase single-database profile must not initialize or route through that path.
 - Keep the initial implementation bounded to one database. Future horizontal scale should be an explicit architecture decision, not an implicit dependency on multiple Supabase projects.
 
 ### 3. Analytics event storage and rollups
