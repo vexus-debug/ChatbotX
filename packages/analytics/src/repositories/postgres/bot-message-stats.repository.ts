@@ -49,7 +49,7 @@ type BotStatsGranularity = "minute" | "hour" | "day"
  * Hour reads come from the hourly rollup view, which has no inbox (and no channel);
  * a filtered hour read buckets the raw table instead.
  */
-const readsHourlyCagg = (
+const readsHourlyRollup = (
   props: FilteredTimeRangeQuery & { granularity: BotStatsGranularity },
 ): boolean => props.granularity === "hour" && !hasAnalyticsFilter(props)
 
@@ -191,7 +191,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       return fillBotMessageStatsDaySeries({ ...props, rows, results })
     }
 
-    if (readsHourlyCagg(props)) {
+    if (readsHourlyRollup(props)) {
       const result = await db.execute<Record<string, unknown>>(sql`
         SELECT
           date_bin('1 hour', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
@@ -288,7 +288,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       }))
     }
 
-    if (readsHourlyCagg(props)) {
+    if (readsHourlyRollup(props)) {
       const result = await db.execute<Record<string, unknown>>(sql`
         SELECT
           date_bin('1 hour', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
@@ -422,7 +422,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       return filled
     }
 
-    if (readsHourlyCagg(props)) {
+    if (readsHourlyRollup(props)) {
       const result = await db.execute<Record<string, unknown>>(sql`
         SELECT
           date_bin('1 hour', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
