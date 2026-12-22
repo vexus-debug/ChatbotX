@@ -6,7 +6,7 @@ export type WhatsappWebIncomingMessage = {
   timestampMs: number | null
   messageType: "text" | "image" | "video" | "audio" | "document" | "sticker" | "unsupported"
   text: string
-  media: { mimetype?: string; fileName?: string; caption?: string } | null
+  media: { mimetype?: string; fileName?: string; caption?: string; fileLength?: number; originPath?: string; size?: number; fileType?: "image" | "video" | "audio" | "file" } | null
 }
 
 type MessageNode = Record<string, unknown>
@@ -67,22 +67,22 @@ export const toWhatsappWebIncomingMessage = (
   } else if (image) {
     messageType = "image"
     text = nonEmpty(image.caption) ?? ""
-    media = { mimetype: nonEmpty(image.mimetype), caption: text || undefined }
+    media = { mimetype: nonEmpty(image.mimetype), caption: text || undefined, fileLength: Number(image.fileLength) || undefined }
   } else if (video) {
     messageType = "video"
     text = nonEmpty(video.caption) ?? ""
-    media = { mimetype: nonEmpty(video.mimetype), caption: text || undefined }
+    media = { mimetype: nonEmpty(video.mimetype), caption: text || undefined, fileLength: Number(video.fileLength) || undefined }
   } else if (audio) {
     messageType = "audio"
-    media = { mimetype: nonEmpty(audio.mimetype) }
+    media = { mimetype: nonEmpty(audio.mimetype), fileLength: Number(audio.fileLength) || undefined }
   } else if (document) {
     messageType = "document"
     text = nonEmpty(document.caption) ?? nonEmpty(document.fileName) ?? ""
-    media = { mimetype: nonEmpty(document.mimetype), fileName: nonEmpty(document.fileName), caption: text || undefined }
+    media = { mimetype: nonEmpty(document.mimetype), fileName: nonEmpty(document.fileName), caption: text || undefined, fileLength: Number(document.fileLength) || undefined }
   } else if (sticker) {
     messageType = "sticker"
     text = "[sticker]"
-    media = { mimetype: nonEmpty(sticker.mimetype) }
+    media = { mimetype: nonEmpty(sticker.mimetype), fileLength: Number(sticker.fileLength) || undefined }
   }
   const rawTimestamp = input.messageTimestamp
   const timestamp = typeof rawTimestamp === "bigint" ? Number(rawTimestamp) : rawTimestamp
