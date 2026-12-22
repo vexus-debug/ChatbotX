@@ -96,9 +96,42 @@ class IntegrationWhatsappWebService extends BaseService {
       }),
       )
     } catch (error) {
-      if (isUniqueViolationError(error, ACCOUNT_JID_UNIQUE_CONSTRAINT)) throw channelDuplicatedException()
+      if (isUniqueViolationError(error, ACCOUNT_JID_UNIQUE_CONSTRAINT)) {
+        const existing = await db.query.integrationWhatsappWebModel.findFirst({ where: { accountJid: input.accountJid } })
+        if (existing?.workspaceId === input.workspaceId) {
+          await this.reconnectFromQr({ id: existing.id, workspaceId: input.workspaceId, ownerId: input.ownerId, auth: input.auth, profile: input.profile })
+          return { integrationId: existing.id, inboxId: existing.inboxId }
+        }
+        throw channelDuplicatedException()
+      }
       throw error
     }
+  }
+
+  /** Replaces a prior session in the same tenant without creating another Inbox. */
+  async reconnectFromQr(input: {
+    id: string; workspaceId: string; ownerId: string; auth: unknown; profile: WhatsappWebProfile
+  }): Promise<void> {
+    const encryptedAuth = await encryptUtils.encryptObject(input.auth, input.id)
+    const quotaConsumption: ConnectionQuotaConsumption = { consumed: false, workspaceUsageIncremented: false }
+    await withQuotaCompensation(
+      { ownerId: input.ownerId, quotaConsumption, context: { provider: "whatsappWeb", workspaceId: input.workspaceId, integrationId: input.id } },
+      () => db.transaction(async (tx) => {
+        const [row] = await tx.update(integrationWhatsappWebModel).set({
+          auth: encryptedAuth, name: input.profile.displayName,
+          profilePictureUrl: input.profile.profilePictureUrl ?? null,
+          lastError: null, lastConnectedAt: new Date(),
+        }).where(byIdInWorkspace(input)).returning({ inboxId: integrationWhatsappWebModel.inboxId })
+        if (!row) throw notFoundException("WhatsApp Web account not found")
+        await tx.update(inboxModel).set({ name: input.profile.displayName })
+          .where(and(eq(inboxModel.id, row.inboxId), eq(inboxModel.workspaceId, input.workspaceId)))
+        await tx.update(connectionModel).set({ displayName: input.profile.displayName })
+          .where(and(eq(connectionModel.workspaceId, input.workspaceId), eq(connectionModel.provider, integrationTypes.enum.whatsappWeb), eq(connectionModel.inboxId, row.inboxId)))
+        await connectionStateService.reconnectInbox({
+          inboxId: row.inboxId, workspaceId: input.workspaceId, ownerId: input.ownerId, tx, quotaConsumption,
+        })
+      }),
+    )
   }
 
   /** Updates encrypted Baileys state; the stable row ID is also its AAD. */
