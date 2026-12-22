@@ -25,8 +25,7 @@ export const startWhatsappWebSession = async (input: {
       await input.auth.flush()
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error("WhatsApp credentials could not be persisted", { cause })
-      await input.onError(error)
-      await stop()
+      await reportError(error, true)
     }
   }
   const onMessagesUpsert = (event: { messages?: Array<Parameters<typeof toWhatsappWebIncomingMessage>[0]>; type?: string }) => {
@@ -36,7 +35,7 @@ export const startWhatsappWebSession = async (input: {
       if (!normalized) continue
       void Promise.resolve(input.onMessage(normalized)).catch(async (cause: unknown) => {
         const error = cause instanceof Error ? cause : new Error("WhatsApp inbound message callback failed", { cause })
-        await input.onError(error)
+        await reportError(error, false)
       })
     }
   }
@@ -46,16 +45,18 @@ export const startWhatsappWebSession = async (input: {
       void Promise.resolve(input.auth.flush())
         .then(() => input.onConnection({ type: "open" }))
         .catch(async (error: unknown) => {
-          await input.onError(error instanceof Error ? error : new Error("WhatsApp auth flush failed", { cause: error }))
-          await stop()
+          await reportError(error instanceof Error ? error : new Error("WhatsApp auth flush failed", { cause: error }), true)
         })
       return
     }
     const statusCode = (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode ?? null
-    void input.onConnection({
+    void Promise.resolve(input.onConnection({
       type: "close",
       loggedOut: statusCode === DisconnectReason.loggedOut,
       statusCode,
+    })).catch(async (cause: unknown) => {
+      const error = cause instanceof Error ? cause : new Error("WhatsApp connection callback failed", { cause })
+      await reportError(error, false)
     })
   }
   const stop = async () => {
@@ -65,6 +66,15 @@ export const startWhatsappWebSession = async (input: {
     socket.ev.off("connection.update", onConnectionUpdate)
     socket.ev.off("messages.upsert", onMessagesUpsert)
     socket.end(new Error("WhatsApp Web session stopped"))
+  }
+  const reportError = async (error: Error, stopSocket: boolean) => {
+    try {
+      await input.onError(error)
+    } catch {
+      // Error reporting must never prevent listener cleanup or socket shutdown.
+    } finally {
+      if (stopSocket) await stop()
+    }
   }
   socket.ev.on("creds.update", onCredsUpdate)
   socket.ev.on("connection.update", onConnectionUpdate)
