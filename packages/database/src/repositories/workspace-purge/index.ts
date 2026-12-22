@@ -199,7 +199,10 @@ const deleteAnalyticsSlice = async (
   to: Date,
   tx: DatabaseClient = db,
 ): Promise<number> => {
-  await liftDecompressionLimit(tx)
+  // ConversionEvent remains Timescale-backed until its separate conversion-history migration.
+  if (table === "ConversionEvent") {
+    await liftDecompressionLimit(tx)
+  }
   const result = await tx.execute<Record<string, unknown>>(sql`
     DELETE FROM ${quotedTable(table)}
     WHERE "workspaceId" = ${workspaceId}
