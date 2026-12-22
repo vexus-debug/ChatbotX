@@ -1,4 +1,4 @@
-# MIT Migration Reference Inventory — Phase 1B
+# MIT Migration Reference Inventory â Phase 1B
 
 Date: 2026-12-22
 Repository: vexus-debug/ChatbotX
@@ -125,3 +125,25 @@ Not completed:
 - Disposable-database migration rehearsal and security tests.
 
 Next gate: identify the Supabase project intended for this ChatbotX CRM, then run read-only inventory queries only. No live database writes, schema changes, deployment, merge or pull request were performed.
+
+## 10. Confirmed WhatsApp marketing Supabase project inventory
+
+The user identified the Supabase project named **WhatsApp marketing** as the database intended for this ChatbotX-based WhatsApp CRM. The connected Openconector Supabase account confirmed:
+
+- Project ref: `hmlhxgghcdgqscsxagaf`
+- Region: `eu-west-1`
+- PostgreSQL engine/version: PostgreSQL 17 (17.12.0.010)
+- Project status: `ACTIVE_HEALTHY`
+- Project created: 2026-12-22
+
+A read-only database introspection query was then run against this exact project. Results:
+
+- No application tables exist in the `public` schema.
+- No public-schema RLS policies or public tables with RLS enabled were found.
+- The only public-schema function returned was `rls_auto_enable()`.
+- Installed extensions reported: `pg_stat_statements`, `pgcrypto`, `plpgsql`, `supabase_vault`, and `uuid-ossp`.
+- The database contains Supabase-managed schemas and tables (including `auth`, `realtime`, `storage`, and `vault`); these are platform-managed and are not evidence of ChatbotX application schema.
+
+This is consistent with a newly created, not-yet-initialized application database. The earlier source-level inventory therefore remains the authoritative description of ChatbotX's intended schema; there is currently no deployed ChatbotX application schema to compare against it. No application rows were queried, and no database objects or data were modified.
+
+The project selection blocker is resolved. The next safe work is a local disposable-database migration rehearsal and exhaustive source import/call-graph scan. Do not apply ChatbotX migrations to the live WhatsApp marketing project until a separately approved deployment/migration step.
