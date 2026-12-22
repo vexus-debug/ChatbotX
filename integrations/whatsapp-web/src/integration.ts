@@ -5,8 +5,11 @@ import {
   contentTypes,
   messageTypes,
   SdkException,
+  ChannelError,
+  ChannelErrorCategory,
 } from "@chatbotx.io/sdk"
 import { z } from "zod"
+import { enqueueWhatsappWebText, getQueueEvents, queueNames, waitForJobResult } from "@chatbotx.io/worker-config"
 
 export type WhatsappWebChannelAuth = { authType: "custom"; accountJid: string }
 export type WhatsappWebConfig = { accountJid: string }
@@ -44,12 +47,80 @@ const receiveMessage = async ({ data }: { data: { payload: unknown } }) => {
   }
 }
 
+const sendText = async (input: {
+  ctx: { auth: WhatsappWebChannelAuth }
+  workspaceId: string
+  contact: { id: string; sourceId: string }
+  text: string
+  requestId: string
+}) => {
+  if (!input.text.trim()) {
+    throw new ChannelError("WhatsApp Web text message cannot be empty", ChannelErrorCategory.PAYLOAD_INVALID)
+  }
+  try {
+    const job = await enqueueWhatsappWebText({
+      requestId: input.requestId,
+      workspaceId: input.workspaceId,
+      accountJid: input.ctx.auth.accountJid,
+      recipientJid: input.contact.sourceId,
+      text: input.text,
+      expiresAt: Date.now() + 20_000,
+    })
+    return await waitForJobResult(
+      job,
+      getQueueEvents(queueNames.enum.whatsappWebSend),
+      30_000,
+    )
+  } catch (error) {
+    // A timed-out request may already have reached WhatsApp. Treat it as a
+    // terminal/unknown outcome; the Redis request claim prevents blind replay.
+    throw new ChannelError(
+      error instanceof Error ? error.message : "WhatsApp Web send failed or its outcome is unknown",
+      ChannelErrorCategory.UNKNOWN,
+      { type: "whatsappWebSendOutcomeUnknown" },
+    )
+  }
+}
+
 const config: IntegrationDefinition<WhatsappWebConfig, WhatsappWebChannelAuth> = {
   name: "whatsappWeb",
   channels: { channel: { message: {
     receiveMessage,
-    sendMessage: async () => { throw new SdkException("WhatsApp Web outbound messaging is not implemented yet") },
-    sendFlowStep: async () => { throw new SdkException("WhatsApp Web flow sending is not implemented yet") },
+    sendMessage: async ({ ctx, data }) => {
+      if (data.message.contentType !== contentTypes.enum.text || data.message.attachments?.length) {
+        throw new ChannelError("WhatsApp Web currently supports text messages only", ChannelErrorCategory.PAYLOAD_INVALID)
+      }
+      if (data.quickReplies?.length) {
+        throw new ChannelError("WhatsApp Web quick replies are not supported yet", ChannelErrorCategory.PAYLOAD_INVALID)
+      }
+      const result = await sendText({
+        ctx,
+        workspaceId: data.message.workspaceId,
+        contact: data.contact,
+        text: data.message.text ?? "",
+        requestId: data.message.id,
+      })
+      return { messageIds: [result.messageId], sentCount: 1 }
+    },
+    sendFlowStep: async ({ ctx, data }) => {
+      if (data.step.stepType !== "sendText") {
+        throw new ChannelError("WhatsApp Web currently supports text flow steps only", ChannelErrorCategory.PAYLOAD_INVALID)
+      }
+      if (data.step.buttons?.length || data.quickReplies?.length) {
+        throw new ChannelError("WhatsApp Web quick replies and buttons are not supported yet", ChannelErrorCategory.PAYLOAD_INVALID)
+      }
+      const workspaceId = String(ctx.integrationDetail?.workspaceId ?? "")
+      if (!workspaceId) throw new ChannelError("WhatsApp Web workspace context is missing", ChannelErrorCategory.PERMISSION_DENIED)
+      const requestId = `flow-${data.flowId}-${data.flowVersionId ?? "current"}-${data.contact.id}-${data.step.id}`
+      const result = await sendText({
+        ctx,
+        workspaceId,
+        contact: data.contact,
+        text: data.step.text,
+        requestId,
+      })
+      return { messageIds: [result.messageId], sentCount: 1 }
+    },
   } } },
   actions: {},
   connection: {
