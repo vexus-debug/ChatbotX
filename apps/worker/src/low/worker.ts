@@ -46,7 +46,7 @@ import { logDeliveryJobFailed } from "../temporary-file/errors"
 import { processTemporaryFileDeliveryJob } from "../temporary-file/process-job"
 import { runZaloPersonalQrLoginJob } from "../zalo-personal/qr-login"
 import { runWhatsappWebQrLoginJob, stopWhatsappWebSockets } from "../whatsapp-web/qr-login"
-import { startWhatsappWebSessionSupervisor, stopWhatsappWebSessionSupervisor } from "../whatsapp-web/session-supervisor"
+import { sendWhatsappWebText, startWhatsappWebSessionSupervisor, stopWhatsappWebSessionSupervisor } from "../whatsapp-web/session-supervisor"
 import { startZaloPersonal } from "../zalo-personal/start"
 import "../post-publish/register-feed-fetcher"
 
@@ -245,6 +245,17 @@ function startLowWorker() {
       concurrency: env.LOW_WORKER_CONCURRENCY,
       onFailed: handleLowJobFailed,
     },
+  )
+
+  // WhatsApp Web outbound commands must run in the process that owns the
+  // persistent Baileys sockets. This dedicated hot queue is not rate-limited
+  // behind the general low-priority workload.
+  createQueueWorker(
+    queueNames.enum.whatsappWebSend,
+    async (job: Job<import("@chatbotx.io/worker-config").WhatsappWebSendJobData>) => {
+      return await sendWhatsappWebText(job.data.data)
+    },
+    { concurrency: 10 },
   )
 
   // Rate-limited provider enrichment (contact relationship snapshots). Its own
