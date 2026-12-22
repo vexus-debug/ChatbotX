@@ -40,6 +40,7 @@ export const LowJobAction = {
   refreshPostAuthorAvatar: "refreshPostAuthorAvatar",
   recheckPublishDestinationScopes: "recheckPublishDestinationScopes",
   zaloPersonalQrLogin: "zaloPersonalQrLogin",
+  whatsappWebQrLogin: "whatsappWebQrLogin",
   backfillFirstCustomerMessageAt: "backfillFirstCustomerMessageAt",
   // Routed here by `enqueueIntegrationJob`; same strings as IntegrationJobAction.
   messageStatus: "messageStatus",
@@ -248,6 +249,12 @@ export type LowJobZaloPersonalQrLogin = {
   }
 }
 
+/** One WhatsApp Web QR login; session state and encrypted provisional auth live in Redis, never the queue payload. */
+export type LowJobWhatsappWebQrLogin = {
+  type: typeof LowJobAction.whatsappWebQrLogin
+  data: { sessionId: string; workspaceId: string }
+}
+
 /**
  * One step of the `Conversation.firstCustomerMessageAt` backfill. The job IS
  * the durable cursor: `runStart` (when the run began) is set by whoever starts
@@ -302,9 +309,13 @@ export const firstCustomerMessageBackfillJobId = (
 export const zaloPersonalQrLoginJobId = (sessionId: string): string =>
   `zalo-qr-${sessionId}`
 
+export const whatsappWebQrLoginJobId = (sessionId: string): string =>
+  `whatsapp-web-qr-${sessionId}`
+
 export type LowJobData =
   | LowJobBackfillFirstCustomerMessageAt
   | LowJobZaloPersonalQrLogin
+  | LowJobWhatsappWebQrLogin
   | LowJobRecheckPublishDestinationScopes
   | LowJobReconnectPublishFanOut
   | LowJobRefreshPublishDestinationAvatar
@@ -338,6 +349,20 @@ export const enqueueZaloPersonalQrLogin = (
     { type: LowJobAction.zaloPersonalQrLogin, data },
     {
       jobId: zaloPersonalQrLoginJobId(data.sessionId),
+      attempts: 1,
+      removeOnComplete: true,
+      removeOnFail: { count: 1000 },
+    },
+  )
+
+export const enqueueWhatsappWebQrLogin = (
+  data: LowJobWhatsappWebQrLogin["data"],
+) =>
+  lowQueue.add(
+    LowJobAction.whatsappWebQrLogin,
+    { type: LowJobAction.whatsappWebQrLogin, data },
+    {
+      jobId: whatsappWebQrLoginJobId(data.sessionId),
       attempts: 1,
       removeOnComplete: true,
       removeOnFail: { count: 1000 },
