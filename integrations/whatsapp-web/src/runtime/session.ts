@@ -1,6 +1,11 @@
 import makeWASocket, { DisconnectReason, type WASocket } from "@whiskeysockets/baileys"
 import type { WhatsappWebAuthStateStore } from "../lib/auth-state"
-import { toWhatsappWebIncomingMessage, type WhatsappWebIncomingMessage } from "./incoming-message"
+import {
+  toWhatsappWebIncomingMessage,
+  toWhatsappWebMessageStatus,
+  type WhatsappWebIncomingMessage,
+  type WhatsappWebMessageStatus,
+} from "./incoming-message"
 
 export type WhatsappWebSessionHandle = { socket: WASocket; stop: () => Promise<void> }
 
@@ -10,6 +15,7 @@ export const startWhatsappWebSession = async (input: {
   onConnection: (event: { type: "open" } | { type: "close"; loggedOut: boolean; statusCode: number | null }) => void | Promise<void>
   onError: (error: Error) => void | Promise<void>
   onMessage?: (message: WhatsappWebIncomingMessage) => void | Promise<void>
+  onMessageStatus?: (status: WhatsappWebMessageStatus) => void | Promise<void>
 }): Promise<WhatsappWebSessionHandle> => {
   const socket = makeWASocket({
     auth: input.auth.state,
@@ -35,6 +41,20 @@ export const startWhatsappWebSession = async (input: {
       if (!normalized) continue
       void Promise.resolve(input.onMessage(normalized)).catch(async (cause: unknown) => {
         const error = cause instanceof Error ? cause : new Error("WhatsApp inbound message callback failed", { cause })
+        await reportError(error, false)
+      })
+    }
+  }
+  const onMessagesUpdate = (updates: Array<{
+    key?: { id?: string | null; remoteJid?: string | null; fromMe?: boolean | null }
+    update?: { status?: number | null }
+  }>) => {
+    if (stopped || !input.onMessageStatus) return
+    for (const update of updates) {
+      const status = toWhatsappWebMessageStatus(update)
+      if (!status) continue
+      void Promise.resolve(input.onMessageStatus(status)).catch(async (cause: unknown) => {
+        const error = cause instanceof Error ? cause : new Error("WhatsApp message-status callback failed", { cause })
         await reportError(error, false)
       })
     }
@@ -65,6 +85,7 @@ export const startWhatsappWebSession = async (input: {
     socket.ev.off("creds.update", onCredsUpdate)
     socket.ev.off("connection.update", onConnectionUpdate)
     socket.ev.off("messages.upsert", onMessagesUpsert)
+    socket.ev.off("messages.update", onMessagesUpdate)
     socket.end(new Error("WhatsApp Web session stopped"))
   }
   const reportError = async (error: Error, stopSocket: boolean) => {
@@ -79,5 +100,6 @@ export const startWhatsappWebSession = async (input: {
   socket.ev.on("creds.update", onCredsUpdate)
   socket.ev.on("connection.update", onConnectionUpdate)
   socket.ev.on("messages.upsert", onMessagesUpsert)
+  socket.ev.on("messages.update", onMessagesUpdate)
   return { socket, stop }
 }
