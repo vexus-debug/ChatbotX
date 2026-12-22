@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for the Supabase compatibility implementation. Phase 2 source changes are in progress; no live database objects have been changed.
+Accepted for the Supabase compatibility implementation. Phase 2 native PostgreSQL source changes are implemented; static checks passed, runtime validation remains pending, and no live database objects have been changed.
 
 Date: 2026-12-22
 
@@ -72,16 +72,20 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 
 ### 5. Connection and pooling
 
-- Use the Supabase transaction pooler for short-lived/serverless Builder request traffic with the PostgreSQL driver configured for transaction-pooling compatibility (including disabling prepared statements where required by the selected pooler/driver mode).
-- Use a direct or session-pooled connection for long-running Worker processes when required by worker transaction/session behavior. Keep the number of worker replicas and pool sizes within the project's connection budget.
-- Replace the current high worker defaults with explicit deployment-profile limits and document the total connection budget across Builder, Worker, Realtime, migrations and maintenance jobs.
-- Keep migrations on a direct/session-capable connection, not a transaction pooler if the migration runner uses session state or advisory locks.
-- Verify TLS, connection timeouts, retry behavior, transaction semantics and graceful pool shutdown.
+- The current database client is Drizzle over `pg.Pool`. `DATABASE_POOL_MAX` is already configurable (default 10), so Builder and Worker can use different values through their deployment-specific environment variables without forking the client.
+- Vercel Builder request traffic should use the Supabase shared transaction pooler (port 6543), `DATABASE_POOL_MAX=1` per warm function instance, and a connection string with `sslmode=require`. The client must not submit named prepared statements or depend on session state surviving between transactions. The current node-postgres call path does not supply named query configurations, but it still requires an actual Supavisor smoke test.
+- Long-running Worker processes should use a direct connection where IPv6 connectivity is available, or the shared session pooler when the worker network is IPv4-only. Set the Worker pool size independently and budget it across replicas and worker processes.
+- Run migrations and schema administration through a direct connection. Do not use the transaction pooler for migration commands that require session state or advisory locks.
+- Keep transaction-scoped advisory locks, temporary tables and `SET LOCAL` operations inside their transactions. Avoid session-level advisory locks, `LISTEN`/ `NOTIFY`, persistent cursors and session-level settings on transaction-pooled connections.
+- Verify TLS, connection timeouts, retry behavior, transaction semantics and graceful pool shutdown. The existing client uses the URL for TLS configuration, so the Supabase URL must include `sslmode=require` (or a stricter verified certificate configuration).
 
 ### 6. Object storage
 
-- Treat Supabase Storage as a separate compatibility workstream. Validate upload, download, signed URL, copy, delete, content-type, large-file and retry semantics against the current S3-compatible storage abstraction.
-- Do not assume Supabase Storage is a drop-in S3 API. If required semantics cannot be preserved, keep the abstraction and use an S3-compatible object store such as R2 or another provider rather than weakening file behavior.
+- The current filesystem layer uses one `S3_BUCKET` and object-level ACLs to distinguish public media from private mirrored history. Live channel media is written with `ACL: public-read`; history mirrors are deliberately written without that ACL. Generic uploads also default to `public-read`.
+- Supabase Storage's S3 endpoint does not implement object ACL headers. Its public/private access model is configured at the bucket level: a public bucket makes every object in it publicly retrievable, while a private bucket requires an authorized request or a signed URL. Therefore, disabling ACLs or making the single bucket public would either break public assets or expose private mirrored files.
+- Decision: retain the existing external S3-compatible object store for the initial Supabase database profile. Do not point the current single-bucket filesystem implementation at Supabase Storage and do not strip ACL headers as a workaround.
+- Revisit Supabase Storage only after a separate change routes public and private objects to distinct buckets (or replaces the ACL model with equivalent signed-URL/policy behavior) and verifies public URL generation, private access, upload, download, copy, delete, multipart upload, content-type and retry semantics.
+- Supabase S3 supports the core object operations used by this abstraction, including PUT/GET/HEAD, range reads, listing, copy, delete and multipart operations, and supports SigV4 presigned URLs when S3 protocol access is enabled. S3 versioning is not supported; the current filesystem abstraction does not rely on versioning.
 
 ## Migration and rollout approach
 
