@@ -48,3 +48,38 @@ The fork and feature branch are retained as the working location. The presence o
 The licence boundary and primary restricted dependency surfaces are identified. The repository is **not yet certified as a clean MIT-only application** because restricted exports and cross-package references remain in the source tree. Those are implementation tasks, not assumptions.
 
 The next work item is to isolate the MIT schema/package surface and map every runtime import that reaches restricted enterprise code before any enterprise-derived behaviour is replaced. This must be completed before the Supabase database refactor or QR transport is layered on top.
+
+
+## Phase 1B — transitive dependency review (2026-12-22)
+
+A first attempt to expose a non-enterprise schema barrel was deliberately reverted after inspecting its transitive imports. Removing only the direct `./enterprise` re-export is not sufficient to make the remaining schema graph MIT-only.
+
+Confirmed direct restricted dependencies in otherwise general schema files:
+
+- `packages/database/src/schema/template.ts` imports `tenantModel` from `./enterprise/tenant`.
+- `packages/database/src/schema/workspace.ts` imports `tenantModel` from `./enterprise/tenant`.
+- `packages/database/src/schema/auth-user.ts` imports `tenantModel` from `./enterprise/tenant`.
+
+Confirmed business-layer dependencies that must be independently replaced or cleanly excluded from the MIT runtime:
+
+- `packages/business/src/user/entitlements.ts` imports enterprise license types and service logic.
+- `packages/business/src/user-quota/sub-accounts.ts` and `packages/business/src/user/resolve-admin-tenant.ts` import the enterprise tenant service.
+- `packages/business/src/platform/settings.ts` imports enterprise tenant, custom-domain and tenant-help services and their model types.
+- `packages/business/src/quota-enforcement/service.ts` imports enterprise deployment-quota and tenant services.
+- `packages/database/src/types.ts` exports inferred types for enterprise models.
+- `packages/database/src/relations/user.ts` defines relations to tenant, platform-admin and audit-log models.
+
+### Safe implementation decision
+
+No replacement schema barrel is being published yet. A barrel that omits the direct enterprise re-export can still transitively import Commercial-Licensed schema files; labelling it MIT-only would be misleading. The temporary `schema/mit.ts` and its package export were removed in the same work session after this dependency was discovered.
+
+### Remaining Phase 1B work
+
+1. Identify all non-enterprise schema modules that import restricted models and determine which relationships are genuinely required by the MIT product.
+2. Define fresh, minimal MIT-compatible tenant/workspace ownership and user entitlement models from product requirements; do not copy or translate the restricted schema.
+3. Rewire the affected schema, relation, type and business-service imports to the new independently authored model.
+4. Remove restricted package export paths from the default application build and isolate any product features that are not part of the intended MIT edition.
+5. Add automated checks that fail if MIT runtime entry points import from either Commercial-Licensed directory, directly or transitively.
+6. Run database package type checks, schema drift checks and relevant unit tests after the dependency graph is clean.
+
+Phase 1B is **in progress**. The audit found concrete transitive commercial dependencies, but the actual replacement has not been implemented yet. No database migrations, live data changes, deployment or merge were performed.
