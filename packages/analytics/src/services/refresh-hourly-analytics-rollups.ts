@@ -14,13 +14,21 @@ export async function refreshHourlyAnalyticsRollups(): Promise<void> {
       sql`SELECT pg_advisory_xact_lock(hashtext('chatbotx:analytics-hourly-rollups'))`,
     )
 
-    const windowStart = sql`date_trunc('hour', now() - interval '7 days')`
-    const refreshUntil = sql`now() - interval '1 minute'`
-    const lastBucket = sql`date_bin('1 hour', now() - interval '1 minute', TIMESTAMPTZ '2000-01-01 00:00:00+00')`
+    // Capture one exact cutoff for every delete, insert and watermark update.
+    // Computing now() separately would create a small uncovered interval.
+    const bounds = await tx.execute<{ startAt: Date; refreshUntil: Date }>(sql`
+      SELECT
+        date_trunc('hour', now() - interval '7 days') AS "startAt",
+        now() - interval '1 minute' AS "refreshUntil"
+    `)
+    const { startAt, refreshUntil } = bounds.rows[0]
+    const lastBucket = new Date(
+      Math.floor(refreshUntil.getTime() / 3_600_000) * 3_600_000,
+    )
 
     await tx.execute(sql`
       DELETE FROM analytics_contact_events_hourly_rollup
-      WHERE bucket >= ${windowStart} AND bucket <= ${lastBucket}
+      WHERE bucket >= ${startAt} AND bucket <= ${lastBucket}
     `)
     await tx.execute(sql`
       INSERT INTO analytics_contact_events_hourly_rollup
@@ -30,13 +38,13 @@ export async function refreshHourlyAnalyticsRollups(): Promise<void> {
         "workspaceId", "eventType", channel, "senderType", country, source, "adminId",
         COUNT(*)::bigint
       FROM "AnalyticsContactEvent"
-      WHERE "occurredAt" >= ${windowStart} AND "occurredAt" < ${refreshUntil}
+      WHERE "occurredAt" >= ${startAt} AND "occurredAt" < ${refreshUntil}
       GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
     `)
 
     await tx.execute(sql`
       DELETE FROM analytics_bot_message_events_hourly_rollup
-      WHERE bucket >= ${windowStart} AND bucket <= ${lastBucket}
+      WHERE bucket >= ${startAt} AND bucket <= ${lastBucket}
     `)
     await tx.execute(sql`
       INSERT INTO analytics_bot_message_events_hourly_rollup
@@ -46,13 +54,13 @@ export async function refreshHourlyAnalyticsRollups(): Promise<void> {
         "workspaceId", "hasResponse", "responseType", "routeType", result, "aiProvider",
         COUNT(*)::bigint
       FROM "AnalyticsBotMessageEvent"
-      WHERE "occurredAt" >= ${windowStart} AND "occurredAt" < ${refreshUntil}
+      WHERE "occurredAt" >= ${startAt} AND "occurredAt" < ${refreshUntil}
       GROUP BY 1, 2, 3, 4, 5, 6, 7
     `)
 
     await tx.execute(sql`
       DELETE FROM analytics_conversation_events_hourly_rollup
-      WHERE bucket >= ${windowStart} AND bucket <= ${lastBucket}
+      WHERE bucket >= ${startAt} AND bucket <= ${lastBucket}
     `)
     await tx.execute(sql`
       INSERT INTO analytics_conversation_events_hourly_rollup
@@ -61,13 +69,13 @@ export async function refreshHourlyAnalyticsRollups(): Promise<void> {
         date_bin('1 hour', "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00'),
         "workspaceId", "eventType", "toAssignee", COUNT(*)::bigint
       FROM "AnalyticsConversationEvent"
-      WHERE "occurredAt" >= ${windowStart} AND "occurredAt" < ${refreshUntil}
+      WHERE "occurredAt" >= ${startAt} AND "occurredAt" < ${refreshUntil}
       GROUP BY 1, 2, 3, 4
     `)
 
     await tx.execute(sql`
       DELETE FROM analytics_message_events_hourly_rollup
-      WHERE bucket >= ${windowStart} AND bucket <= ${lastBucket}
+      WHERE bucket >= ${startAt} AND bucket <= ${lastBucket}
     `)
     await tx.execute(sql`
       INSERT INTO analytics_message_events_hourly_rollup
@@ -76,7 +84,7 @@ export async function refreshHourlyAnalyticsRollups(): Promise<void> {
         date_bin('1 hour', "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00'),
         "workspaceId", "eventType", channel, "senderType", "adminId", COUNT(*)::bigint
       FROM "AnalyticsMessageEvent"
-      WHERE "occurredAt" >= ${windowStart} AND "occurredAt" < ${refreshUntil}
+      WHERE "occurredAt" >= ${startAt} AND "occurredAt" < ${refreshUntil}
       GROUP BY 1, 2, 3, 4, 5, 6
     `)
 
