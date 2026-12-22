@@ -235,7 +235,7 @@ export class ContactStatsRepository extends BaseRepository {
         : sql``
 
     // The hourly rollup view carries no `inboxId`, so a filtered read buckets the raw
-    // hypertable by hour instead and keeps the same output shape.
+    // PostgreSQL event table by hour instead and keeps the same output shape.
     const query = hasAnalyticsFilter(props)
       ? sql`
           SELECT
