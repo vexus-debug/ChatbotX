@@ -12,6 +12,29 @@ const contactOnBroadcastSql = readFileSync(
   "utf8",
 )
 
+const messageAttachmentSql = readFileSync(
+  join(
+    drizzleDir,
+    "20260622040000_align_message_attachment_to_shard_schema/migration.sql",
+  ),
+  "utf8",
+)
+
+const messageUpdateSql = readFileSync(
+  join(drizzleDir, "20260622055234_update_message_table/migration.sql"),
+  "utf8",
+)
+
+const attachmentKeepOriginalSql = readFileSync(
+  join(drizzleDir, "20261013051918_add_attachment_keep_original/migration.sql"),
+  "utf8",
+)
+
+const messageSendErrorSql = readFileSync(
+  join(drizzleDir, "20260812160037_add-message-send-error/migration.sql"),
+  "utf8",
+)
+
 const sequenceSql = readFileSync(
   join(
     drizzleDir,
@@ -33,6 +56,49 @@ function insertColumns(sql: string, tableName: string) {
 }
 
 describe("partition migrations", () => {
+  test("Message and Attachment use native PostgreSQL monthly partition-compatible keys", () => {
+    expect(messageAttachmentSql).toContain(
+      'CREATE TABLE "Message" (',
+    )
+    expect(messageAttachmentSql).toContain(
+      ') PARTITION BY RANGE ("createdAt");',
+    )
+    expect(messageAttachmentSql).toContain(
+      'CREATE TABLE "Message_default" PARTITION OF "Message" DEFAULT;',
+    )
+    expect(messageAttachmentSql).toContain(
+      'CREATE TABLE "Attachment_default" PARTITION OF "Attachment" DEFAULT;',
+    )
+    expect(messageAttachmentSql).toContain(
+      'PRIMARY KEY ("id", "createdAt")',
+    )
+    expect(messageAttachmentSql).toContain(
+      'CREATE UNIQUE INDEX "Message_source_dedup_idx"',
+    )
+    expect(messageAttachmentSql).toContain(
+      'ON "Message" ("contactInboxId", "sourceId", "createdAt")',
+    )
+    expect(messageAttachmentSql).not.toMatch(/timescaledb|create_hypertable|add_compression_policy/i)
+  })
+
+  test("later Message and Attachment migrations remain valid on partitioned parents", () => {
+    expect(messageUpdateSql).toContain(
+      'ALTER TABLE "Message" ADD COLUMN "deletedAt"',
+    )
+    expect(messageUpdateSql).toContain(
+      'CREATE INDEX IF NOT EXISTS "Message_conversationId_type_idx"',
+    )
+    expect(messageUpdateSql).toContain(
+      'CREATE INDEX IF NOT EXISTS "Message_parentId_idx"',
+    )
+    expect(messageSendErrorSql).toContain(
+      'ALTER TABLE "Message" ADD COLUMN "sendError" text',
+    )
+    expect(attachmentKeepOriginalSql).toContain(
+      'ALTER TABLE "Attachment" ADD COLUMN "keepOriginal" boolean',
+    )
+  })
+
   test("ContactOnBroadcast copy uses explicit columns and excludes generated isRead", () => {
     expect(contactOnBroadcastSql).not.toContain("SELECT *")
 
