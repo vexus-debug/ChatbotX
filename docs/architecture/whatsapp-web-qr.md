@@ -34,7 +34,15 @@ Use these patterns rather than creating a second queue, session protocol or conn
 - 4A: integration/provider identity, encrypted Baileys auth-state store, QR login lifecycle and tests.
 - 4B: dedicated database model, business service, connection/session APIs and workspace-authorized QR UI.
 - 4C: worker socket supervisor, durable inbound message ingestion, outbound send adapter and reconnect handling.
-- 4D: delivery/read/failure status mapping and cross-worker account pacing are implemented. Media download/storage, WhatsApp-specific consent capture, and real-account end-to-end tests remain release gates; text-only outbound is explicit and inbound media is represented as a message-type placeholder until attachment storage is implemented.
-- 4E: worker operating-hours control and graceful Vercel Daemon pause/resume integration.
+- 4D: delivery/read/failure status mapping, cross-worker account pacing, inbound media download/storage, and workspace-scoped operating controls are implemented. WhatsApp-specific consent capture and real-account end-to-end tests remain release gates; outbound is text-only.
+- 4E: workspace-scoped operating-hours and manual pause/resume controls are implemented for WhatsApp Web sockets. Graceful Vercel Daemon scale-to-zero remains a separate deployment-operations task.
 
 No live database migration or deployment is part of this implementation branch. Migrations are authored and reviewed but only applied after explicit authorization.
+
+
+### Media and runtime controls
+
+- Direct-chat inbound media is downloaded through Baileys and stored in the existing channel-media object-storage prefix (`public/whatsappWeb/<workspace>/<integration>/<date>`). The queue receives only attachment metadata and the stored object path, never the media bytes. Inbound media is capped at 25 MiB; oversized files are rejected instead of being silently truncated.
+- Workspace Super Admins can pause/resume WhatsApp Web session processing and configure a daily start/end window plus an IANA timezone from the WhatsApp Web settings page. Paused/out-of-window sessions are closed by the supervisor and restored automatically when the window opens. Outbound sends are also gated, so an already-open socket cannot bypass the pause/window.
+- These controls pause the WhatsApp Web sockets, not the entire Vercel Daemon process. Other worker queues continue running. Queue-wide daemon scale-to-zero remains a separate Vercel operational action.
+- WhatsApp-specific marketing/automation consent has not been conflated with the existing SMS opt-in field. A dedicated WhatsApp consent record and capture/revocation workflow remain required before treating this channel as consent-managed for proactive campaigns.
