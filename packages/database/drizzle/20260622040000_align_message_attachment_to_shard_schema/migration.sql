@@ -169,3 +169,37 @@ CREATE TRIGGER "Attachment_updated_at_trigger"
   BEFORE UPDATE ON "Attachment"
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
+--> statement-breakpoint
+
+-- Provision the current UTC month and three future months before application
+-- traffic starts. The worker maintenance job keeps this rolling window current
+-- and repairs any rows that may have accumulated in the DEFAULT partitions.
+DO $
+DECLARE
+  month_start timestamp := date_trunc('month', now() AT TIME ZONE 'UTC');
+  from_bound timestamp;
+  to_bound timestamp;
+  month_suffix text;
+  i integer;
+BEGIN
+  FOR i IN 0..3 LOOP
+    from_bound := month_start + make_interval(months => i);
+    to_bound := month_start + make_interval(months => i + 1);
+    month_suffix := to_char(from_bound, 'YYYY_MM');
+
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF "Message" FOR VALUES FROM (%L) TO (%L)',
+      'Message_' || month_suffix,
+      to_char(from_bound, 'YYYY-MM-DD HH24:MI:SS') || '+00',
+      to_char(to_bound, 'YYYY-MM-DD HH24:MI:SS') || '+00'
+    );
+
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF "Attachment" FOR VALUES FROM (%L) TO (%L)',
+      'Attachment_' || month_suffix,
+      to_char(from_bound, 'YYYY-MM-DD HH24:MI:SS') || '+00',
+      to_char(to_bound, 'YYYY-MM-DD HH24:MI:SS') || '+00'
+    );
+  END LOOP;
+END $;
+--> statement-breakpoint
