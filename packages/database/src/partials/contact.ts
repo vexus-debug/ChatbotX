@@ -18,6 +18,9 @@ export const contactSources = z.enum([
 ])
 export type ContactSource = z.infer<typeof contactSources>
 
+/** The longest full name a member, the API or a channel sync may store. */
+export const FULL_NAME_MAX_LENGTH = 200
+
 export const profileSnapshotStates = z.enum([
   "pending",
   "captured",

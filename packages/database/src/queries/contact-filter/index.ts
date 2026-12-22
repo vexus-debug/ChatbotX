@@ -354,12 +354,13 @@ export const buildSmartKeywordWhere = (
   // keyword and render a fully unfiltered list.
   //
   // A multi-word keyword ("Nguyen Van") often spans firstName and lastName, so
-  // every word must match one of the two columns, in any order.
+  // every word must match one of the name columns, in any order.
   const namesWhere: ContactWhere = {
     RAW: (table: RawTable): SQL =>
       contactNamesMatch(
         table.firstName,
         table.lastName,
+        table.displayName,
         contactSearchWords(searchKeyword),
       ),
   }

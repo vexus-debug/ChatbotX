@@ -22,6 +22,14 @@
     "syncMessages": "Mesajları kanaldan senkronize et",
     "syncMessagesDone": "{count} eksik mesaj senkronize edildi",
     "syncMessagesUpToDate": "Mesajlar güncel",
+    "syncMessagesAndContact": "Mesajları ve kişi bilgilerini kanaldan senkronize et",
+    "syncContact": "Kişi bilgilerini kanaldan senkronize et",
+    "syncMessagesFailed": "Mesajlar senkronize edilemedi",
+    "syncContactDone": "Kişi bilgileri senkronize edildi",
+    "syncContactUpToDate": "Kişi bilgileri güncel",
+    "syncContactCoolingDown": "Kişi bilgileri az önce kontrol edildi. Birkaç dakika sonra tekrar deneyin.",
+    "syncContactUnavailable": "Kanal kişi bilgilerini döndürmedi. Daha sonra tekrar deneyin.",
+    "syncContactFailed": "Kişi bilgileri senkronize edilemedi",
     "archive": "Arşivle",
     "archiveConversation": "Görüşmeyi Arşivle",
     "assign": "Ata",
@@ -2807,7 +2815,8 @@
       "label": "API Erişim Jetonu"
     },
     "fullName": {
-      "label": "Ad Soyad"
+      "label": "Ad Soyad",
+      "hint": "Gelen kutunuzda gösterilen ad."
     },
     "botFields": {
       "label": "Bot Alanları"

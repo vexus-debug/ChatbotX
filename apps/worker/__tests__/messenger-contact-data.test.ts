@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 type Profile = {
   firstName?: string
   lastName?: string
+  displayName?: string
   avatar?: string
   locale?: string
   timezone?: string
@@ -53,6 +54,7 @@ function isManagedAvatarObject(avatar: string): boolean {
 const PROFILE_FIELDS = [
   "firstName",
   "lastName",
+  "displayName",
   "avatar",
   "locale",
   "timezone",
@@ -174,6 +176,21 @@ describe("updateMessengerContactData", () => {
         timezone: "+07:00",
         gender: "female",
       },
+    )
+  })
+
+  test("writes the channel's full name with the first and last name", async () => {
+    state.profile = {
+      firstName: "Tuan",
+      lastName: "Anh",
+      displayName: "Anh Tran Tuan",
+    }
+
+    await updateMessengerContactData(props())
+
+    expect(update).toHaveBeenCalledWith(
+      { workspaceId: "ws-1", id: "c-1" },
+      { firstName: "Tuan", lastName: "Anh", displayName: "Anh Tran Tuan" },
     )
   })
 

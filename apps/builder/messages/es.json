@@ -22,6 +22,14 @@
     "syncMessages": "Sincronizar mensajes del canal",
     "syncMessagesDone": "Se sincronizaron {count} mensajes faltantes",
     "syncMessagesUpToDate": "Los mensajes están al día",
+    "syncMessagesAndContact": "Sincronizar mensajes e información de contacto desde el canal",
+    "syncContact": "Sincronizar información de contacto desde el canal",
+    "syncMessagesFailed": "No se pudieron sincronizar los mensajes",
+    "syncContactDone": "Información de contacto sincronizada",
+    "syncContactUpToDate": "La información de contacto está al día",
+    "syncContactCoolingDown": "La información de contacto se comprobó hace un momento. Inténtalo de nuevo en unos minutos.",
+    "syncContactUnavailable": "El canal no devolvió información de contacto. Inténtalo de nuevo más tarde.",
+    "syncContactFailed": "No se pudo sincronizar la información de contacto",
     "archive": "Archivar",
     "archiveConversation": "Archivar conversación",
     "assign": "Asignar",
@@ -2807,7 +2815,8 @@
       "label": "API Acceder Token"
     },
     "fullName": {
-      "label": "Full Nombre"
+      "label": "Full Nombre",
+      "hint": "Nombre que se muestra en tu bandeja de entrada."
     },
     "botFields": {
       "label": "Campos del bot"

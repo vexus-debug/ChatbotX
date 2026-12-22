@@ -21,6 +21,14 @@
     "syncMessages": "Mesajları kanaldan sinxronlaşdır",
     "syncMessagesDone": "{count} çatışmayan mesaj sinxronlaşdırıldı",
     "syncMessagesUpToDate": "Mesajlar aktualdır",
+    "syncMessagesAndContact": "Mesajları və əlaqə məlumatlarını kanaldan sinxronlaşdır",
+    "syncContact": "Əlaqə məlumatlarını kanaldan sinxronlaşdır",
+    "syncMessagesFailed": "Mesajları sinxronlaşdırmaq mümkün olmadı",
+    "syncContactDone": "Əlaqə məlumatları sinxronlaşdırıldı",
+    "syncContactUpToDate": "Əlaqə məlumatları aktualdır",
+    "syncContactCoolingDown": "Əlaqə məlumatları az əvvəl yoxlanıb. Bir neçə dəqiqədən sonra yenidən cəhd edin.",
+    "syncContactUnavailable": "Kanal əlaqə məlumatlarını qaytarmadı. Sonra yenidən cəhd edin.",
+    "syncContactFailed": "Əlaqə məlumatlarını sinxronlaşdırmaq mümkün olmadı",
     "archive": "Arxivləşdir",
     "archiveConversation": "Söhbəti arxivləşdir",
     "assign": "Təyin et",
@@ -2858,7 +2866,8 @@
       "label": "API giriş tokeni"
     },
     "fullName": {
-      "label": "Tam ad"
+      "label": "Tam ad",
+      "hint": "Gələn qutunuzda göstərilən ad."
     },
     "botFields": {
       "label": "Bot sahələri"

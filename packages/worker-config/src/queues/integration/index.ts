@@ -259,6 +259,11 @@ export type IntegrationJobReceiveComment = {
       parentId?: string
       fromId: string
       fromName?: string
+      /**
+       * The commenter's full name exactly as the channel gives it, when the
+       * webhook carries one (`fromName` is then also their first name).
+       */
+      fromDisplayName?: string
       fromUsername?: string
       /**
        * Commenter's profile picture, when the channel's webhook pushes it

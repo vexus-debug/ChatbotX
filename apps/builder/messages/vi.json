@@ -23,6 +23,14 @@
     "syncMessages": "Đồng bộ tin nhắn từ kênh",
     "syncMessagesDone": "Đã đồng bộ {count} tin nhắn bị thiếu",
     "syncMessagesUpToDate": "Tin nhắn đã đầy đủ",
+    "syncMessagesAndContact": "Đồng bộ tin nhắn và thông tin liên hệ từ kênh",
+    "syncContact": "Đồng bộ thông tin liên hệ từ kênh",
+    "syncMessagesFailed": "Không thể đồng bộ tin nhắn",
+    "syncContactDone": "Đã đồng bộ thông tin liên hệ",
+    "syncContactUpToDate": "Thông tin liên hệ đã mới nhất",
+    "syncContactCoolingDown": "Thông tin liên hệ vừa được kiểm tra. Hãy thử lại sau vài phút.",
+    "syncContactUnavailable": "Kênh không trả về thông tin liên hệ. Hãy thử lại sau.",
+    "syncContactFailed": "Không thể đồng bộ thông tin liên hệ",
     "archive": "Lưu trữ",
     "archiveConversation": "Lưu trữ cuộc trò chuyện",
     "assign": "Gán",
@@ -2808,7 +2816,8 @@
       "label": "Token truy cập API"
     },
     "fullName": {
-      "label": "Họ và tên"
+      "label": "Họ và tên",
+      "hint": "Tên hiển thị trong hộp thư của bạn."
     },
     "customFields": {
       "label": "Trường tùy chỉnh"

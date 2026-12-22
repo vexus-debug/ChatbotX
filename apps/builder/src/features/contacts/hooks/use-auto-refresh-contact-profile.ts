@@ -2,19 +2,21 @@
 
 import {
   hasEmptyProfileName,
-  hasOnDemandProfileApi,
   isMissingLateProfileDetails,
+  newestOnDemandInboxes,
 } from "@chatbotx.io/business/contact-profile-rules"
 import type { ChannelType } from "@chatbotx.io/database/partials"
-import { type RefObject, useEffect, useRef } from "react"
-import type {
-  ConversationContactInboxResource,
-  ListConversationItemResource,
-} from "@/features/conversations/schema/resource"
+import { hasRealAvatar } from "@chatbotx.io/utils/no-avatar-sentinel"
+import { useQueryClient } from "@tanstack/react-query"
+import { type RefObject, useCallback, useEffect, useRef } from "react"
+import type { ListConversationItemResource } from "@/features/conversations/schema/resource"
+import { useWorkspaceId } from "@/hooks/routing"
+import { orpc } from "@/lib/orpc/query"
 import { useChatStore } from "../../chat/store/chat-store-provider"
 import { refreshContactProfileAction } from "../actions/refresh-contact-profile.action"
 import type { GetContactResponse } from "../schema/query"
 import type { ContactResource } from "../schema/resource"
+import { useInvalidateContacts } from "./use-contacts"
 
 export type SetContactData = (
   updater: (prev: GetContactResponse | null) => GetContactResponse | null,
@@ -35,27 +37,6 @@ export type UseAutoRefreshContactProfileProps = {
    */
   onProfileUpdated?: (contactId: string) => void
 }
-
-/**
- * The contact's on-demand-capable inboxes (the channels `hasOnDemandProfileApi`
- * says the builder can fetch a profile from), most recent `lastMessageAt`
- * first — the "newest capable inbox" half of the worker's
- * `resolveMessengerUserContext`
- * (apps/worker/src/integration/handlers/messenger-context.ts). No fallback:
- * only one inbox is ever attempted.
- */
-const newestOnDemandInboxes = (
-  contactInboxes: readonly ConversationContactInboxResource[],
-): ConversationContactInboxResource[] =>
-  contactInboxes
-    .filter((contactInbox) =>
-      hasOnDemandProfileApi(contactInbox.channel as ChannelType),
-    )
-    .toSorted(
-      (a, b) =>
-        new Date(b.lastMessageAt ?? 0).getTime() -
-        new Date(a.lastMessageAt ?? 0).getTime(),
-    )
 
 type RefreshTarget = {
   contactId: string
@@ -93,23 +74,110 @@ const selectRefreshTarget = (
   return { contactId: conversation.contactId, contactInboxId: contactInbox.id }
 }
 
-type ApplyRefreshResultDeps = {
-  isMountedRef: RefObject<boolean>
-  activeContactIdRef: RefObject<string | null>
+type ApplyUpdatedContactDeps = {
   updateContact: (contactId: string, data: Partial<ContactResource>) => void
   fillContactInboxLanguage: (contactInboxId: string, language: string) => void
-  setContactData: SetContactData
+  /** The open contact panel's cache; omitted when it is not showing this contact. */
+  setContactData?: SetContactData
   onProfileUpdated?: (contactId: string) => void
 }
 
 /**
- * Applies a settled `refreshContactProfileAction` result: the store patch
- * runs for any resolved contactId (the store is keyed by id, independent of
- * what the panel currently shows); the panel-local patch and convergence
- * callback only run while the panel is STILL showing this contact — an
- * operator may have switched away before this attempt resolved. `isMounted`
- * and `activeContactId` are read from the refs at call time, never captured,
- * so they reflect state as of when the promise actually settles.
+ * Shows a contact the server just returned (a saved edit, a profile refresh):
+ * the chat store patch (header and conversation list) runs for any contactId —
+ * the store is keyed by id, independent of what the panel currently shows; the
+ * panel-local patch and convergence callback only run when the caller passes
+ * them, i.e. while the panel is STILL showing this contact.
+ */
+export const applyUpdatedContact = (
+  {
+    contactId,
+    contact,
+    contactInboxId,
+    language,
+  }: {
+    contactId: string
+    contact: ContactResource
+    contactInboxId?: string
+    language?: string
+  },
+  {
+    updateContact,
+    fillContactInboxLanguage,
+    setContactData,
+    onProfileUpdated,
+  }: ApplyUpdatedContactDeps,
+) => {
+  // The screen shows an avatar the server resolved when it loaded the contact
+  // (a proxied channel picture); the returned row carries the raw column, which
+  // is empty or a "no avatar" marker for that contact. Only a real new one
+  // replaces what is shown.
+  const { avatar, ...contactWithoutAvatar } = contact
+  const shown = hasRealAvatar(avatar) ? contact : contactWithoutAvatar
+  updateContact(contactId, shown)
+  if (language && contactInboxId) {
+    fillContactInboxLanguage(contactInboxId, language)
+  }
+  if (setContactData) {
+    setContactData((prev) => prev && { ...prev, ...shown })
+    onProfileUpdated?.(contactId)
+  }
+}
+
+/**
+ * `applyUpdatedContact` for a caller that is not the contact panel (the contact
+ * field editor, the header's sync button): every surface of the contact `contactId`
+ * is patched by id, so a result that lands after the member switched
+ * conversation updates the right contact and no other. The panel's cached
+ * contact is patched only when it is cached (never created), then refetched,
+ * and the contacts list is invalidated (TanStack Query data is not touched by
+ * the store patch).
+ */
+export function useApplyUpdatedContact() {
+  const workspaceId = useWorkspaceId()
+  const queryClient = useQueryClient()
+  const invalidateContacts = useInvalidateContacts()
+  const updateContact = useChatStore((state) => state.updateContact)
+  const fillContactInboxLanguage = useChatStore(
+    (state) => state.fillContactInboxLanguage,
+  )
+
+  return useCallback(
+    (updated: Parameters<typeof applyUpdatedContact>[0]): void => {
+      const queryKey = orpc.contactsAPIs.getContactAuthenticatedAPI.queryKey({
+        input: { workspaceId, contactId: updated.contactId },
+      })
+      applyUpdatedContact(updated, {
+        updateContact,
+        fillContactInboxLanguage,
+        setContactData: (updater) =>
+          queryClient.setQueryData(
+            queryKey,
+            (previous) => updater(previous ?? null) ?? undefined,
+          ),
+      })
+      queryClient.invalidateQueries({ queryKey })
+      invalidateContacts()
+    },
+    [
+      workspaceId,
+      queryClient,
+      invalidateContacts,
+      updateContact,
+      fillContactInboxLanguage,
+    ],
+  )
+}
+
+type ApplyRefreshResultDeps = ApplyUpdatedContactDeps & {
+  isMountedRef: RefObject<boolean>
+  activeContactIdRef: RefObject<string | null>
+}
+
+/**
+ * Applies a settled `refreshContactProfileAction` result. `isMounted` and
+ * `activeContactId` are read from the refs at call time, never captured, so
+ * they reflect state as of when the promise actually settles.
  */
 const applyRefreshResult = (
   { contactId, contactInboxId }: RefreshTarget,
@@ -117,10 +185,9 @@ const applyRefreshResult = (
   {
     isMountedRef,
     activeContactIdRef,
-    updateContact,
-    fillContactInboxLanguage,
     setContactData,
     onProfileUpdated,
+    ...storeDeps
   }: ApplyRefreshResultDeps,
 ) => {
   if (!isMountedRef.current) {
@@ -129,15 +196,15 @@ const applyRefreshResult = (
   if (result?.data?.status !== "updated") {
     return
   }
-  const { contact: updatedContact, language } = result.data
-  updateContact(contactId, updatedContact)
-  if (language) {
-    fillContactInboxLanguage(contactInboxId, language)
-  }
-  if (activeContactIdRef.current === contactId) {
-    setContactData((prev) => prev && { ...prev, ...updatedContact })
-    onProfileUpdated?.(contactId)
-  }
+  const { contact, language } = result.data
+  const isPanelShowingContact = activeContactIdRef.current === contactId
+  applyUpdatedContact(
+    { contactId, contact, contactInboxId, language },
+    {
+      ...storeDeps,
+      ...(isPanelShowingContact && { setContactData, onProfileUpdated }),
+    },
+  )
 }
 
 /**

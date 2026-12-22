@@ -57,6 +57,15 @@ vi.mock("../src/features/contacts/schema/action", () => ({
   createContactRequest: {},
 }))
 
+// Fixtures are partial rows: keep the schema's real column omissions only.
+vi.mock("../src/features/contacts/schema/resource", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../src/features/contacts/schema/resource")
+    >()
+  return { ...actual, contactResource: actual.contactResource.partial() }
+})
+
 const { createContactAction: createContactActionUntyped } = await import(
   "../src/features/contacts/actions/create-contact.action"
 )
@@ -89,6 +98,30 @@ describe("createContactAction", () => {
       input: { email: "ada@example.com", channel: "webchat" },
       canViewEmailAndPhone: true,
     })
+  })
+
+  test("passes fullName as the stored full name and returns the contact without it", async () => {
+    mockCreateWithInbox.mockResolvedValue({
+      contact: {
+        id: "contact-1",
+        fullName: "Anh Tran Tuan",
+        displayName: "x",
+        tagsChangedAt: new Date(0),
+        phoneNumberClearedAt: new Date(0),
+      },
+    })
+
+    const result = await createContactAction({
+      bindArgsParsedInputs: ["ws-1"],
+      parsedInput: { channel: "webchat", fullName: "Anh Tran Tuan" },
+      ctx,
+    } as never)
+
+    expect(mockCreateWithInbox.mock.calls[0]?.[0].input).toEqual({
+      channel: "webchat",
+      displayName: "Anh Tran Tuan",
+    })
+    expect(result).toEqual({ id: "contact-1", fullName: "Anh Tran Tuan" })
   })
 
   test("maps a field-scoped validation exception to a form field error", async () => {

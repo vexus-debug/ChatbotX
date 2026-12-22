@@ -1749,6 +1749,7 @@ describe("applyContactFilter", () => {
       "ws-1",
       "acme",
       "acme",
+      "acme",
       "Acme",
       "ws-1",
       "%bob%",
@@ -4361,16 +4362,18 @@ describe("buildSmartKeywordWhere", () => {
 
   const NAME_FOLD_FIRST = 'contact_search_fold("Contact"."firstName") LIKE'
   const NAME_FOLD_LAST = 'contact_search_fold("Contact"."lastName") LIKE'
+  const NAME_FOLD_DISPLAY = 'contact_search_fold("Contact"."displayName") LIKE'
   const PHONE_DIGITS =
     "regexp_replace(\"Contact\".\"phoneNumber\", '[^0-9]', '', 'g') LIKE"
 
-  test("matches a name word against first and last name through the fold", () => {
+  test("matches a name word against first, last and full name through the fold", () => {
     const query = renderKeyword("John", { includeSourceId: false })
 
     expect(query.sql).toContain(NAME_FOLD_FIRST)
     expect(query.sql).toContain(NAME_FOLD_LAST)
+    expect(query.sql).toContain(NAME_FOLD_DISPLAY)
     expect(query.sql.toLowerCase()).not.toContain("ilike")
-    expect(query.params).toEqual(["ws-1", "john", "john"])
+    expect(query.params).toEqual(["ws-1", "john", "john", "john"])
   })
 
   test("folds and escapes the keyword in SQL, folding first", () => {
@@ -4383,7 +4386,7 @@ describe("buildSmartKeywordWhere", () => {
     )
   })
 
-  test("requires every word of a multi-word name to match first or last name", () => {
+  test("requires every word of a multi-word name to match first, last or full name", () => {
     const query = renderKeyword("John Smith", { includeSourceId: false })
 
     expect(
@@ -4392,14 +4395,25 @@ describe("buildSmartKeywordWhere", () => {
     expect(
       query.sql.match(/contact_search_fold\("Contact"\."lastName"\)/g),
     ).toHaveLength(2)
+    expect(
+      query.sql.match(/contact_search_fold\("Contact"\."displayName"\)/g),
+    ).toHaveLength(2)
     expect(query.sql).toContain(") and (")
-    expect(query.params).toEqual(["ws-1", "john", "john", "smith", "smith"])
+    expect(query.params).toEqual([
+      "ws-1",
+      "john",
+      "john",
+      "john",
+      "smith",
+      "smith",
+      "smith",
+    ])
   })
 
   test("collapses extra whitespace and duplicate words, ignoring case", () => {
     const query = renderKeyword("  John \t  JOHN  ", { includeSourceId: false })
 
-    expect(query.params).toEqual(["ws-1", "john", "john"])
+    expect(query.params).toEqual(["ws-1", "john", "john", "john"])
   })
 
   test("caps the number of words that become name conditions", () => {
@@ -4500,6 +4514,7 @@ describe("buildSmartKeywordWhere", () => {
       "12345",
       "12345",
       "12345",
+      "12345",
       "%12345%",
       "%12345%",
       "12345",
@@ -4537,13 +4552,20 @@ describe("buildSmartKeywordWhere", () => {
     expect(query.sql).toContain('"ContactInbox"."sourceId" =')
     expect(query.sql.toLowerCase()).not.toContain('"contact"."email" ilike')
     expect(query.sql).not.toContain("regexp_replace")
-    expect(query.params).toEqual(["ws-1", "john", "john", "john", "ws-1"])
+    expect(query.params).toEqual([
+      "ws-1",
+      "john",
+      "john",
+      "john",
+      "john",
+      "ws-1",
+    ])
   })
 
   test("the source-id arm is an uncorrelated array scoped to the workspace's inboxes", () => {
     const query = renderKeyword("john")
 
-    // A correlated EXISTS here would keep Contact_search_trgm_idx out of the plan.
+    // A correlated EXISTS here would keep Contact_name_phone_trgm_idx out of the plan.
     expect(query.sql).not.toContain("EXISTS")
     expect(query.sql).toContain(
       '"Contact"."id" = ANY (ARRAY(SELECT "ContactInbox"."contactId" FROM "ContactInbox" WHERE "ContactInbox"."sourceId" = $',

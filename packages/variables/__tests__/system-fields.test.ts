@@ -1737,6 +1737,7 @@ const profileContact = {
   ...contact,
   firstName: "Ada",
   lastName: "Lovelace",
+  fullName: "Ada Lovelace",
   email: "ada@example.com",
   phoneNumber: "+84900000000",
   country: "VN",
@@ -1771,23 +1772,26 @@ describe("getSystemFieldValue — contact profile columns", () => {
     }
   })
 
-  test("full_name joins the parts and drops the missing half", async () => {
-    await expect(
-      getSystemFieldValue(
-        createContext({ contact: profileContact }),
-        systemFieldTypes.enum.full_name,
-      ),
-    ).resolves.toBe("Ada Lovelace")
-
+  test("full_name returns the stored full name, not first + last joined", async () => {
+    // The channel's own name differs from the parts (Facebook: "Anh Tran Tuan"
+    // with first "Tuan" and last "Anh"), so joining would print "Tuan Anh".
     await expect(
       getSystemFieldValue(
         createContext({
-          contact: { ...profileContact, lastName: null } as ContactModel,
+          contact: {
+            ...profileContact,
+            firstName: "Tuan",
+            lastName: "Anh",
+            displayName: "Anh Tran Tuan",
+            fullName: "Anh Tran Tuan",
+          } as ContactModel,
         }),
         systemFieldTypes.enum.full_name,
       ),
-    ).resolves.toBe("Ada")
+    ).resolves.toBe("Anh Tran Tuan")
+  })
 
+  test("full_name of a contact with only a full name is that name", async () => {
     await expect(
       getSystemFieldValue(
         createContext({
@@ -1795,6 +1799,25 @@ describe("getSystemFieldValue — contact profile columns", () => {
             ...profileContact,
             firstName: null,
             lastName: null,
+            displayName: "Anh Tran Tuan",
+            fullName: "Anh Tran Tuan",
+          } as ContactModel,
+        }),
+        systemFieldTypes.enum.full_name,
+      ),
+    ).resolves.toBe("Anh Tran Tuan")
+  })
+
+  test("full_name is empty for a contact with no name", async () => {
+    await expect(
+      getSystemFieldValue(
+        createContext({
+          contact: {
+            ...profileContact,
+            firstName: null,
+            lastName: null,
+            displayName: null,
+            fullName: null,
           } as ContactModel,
         }),
         systemFieldTypes.enum.full_name,

@@ -35,6 +35,7 @@ import {
   type AvatarFinalizer,
   createAvatarFinalizer,
 } from "@/features/contacts/queries/avatar-finalizer"
+import { withoutInternalName } from "@/features/contacts/schema/resource"
 import type { ListConversationsRequest } from "@/features/conversations/schema/query"
 import { invalidCursorException } from "@/lib/pagination/cursor-validation"
 import {
@@ -213,11 +214,12 @@ const createConversationContactResolver = (
       avatar: string | null
       email: string | null
       phoneNumber: string | null
+      displayName?: unknown
     },
   >(
     contact: T | null,
     contactInboxes: readonly ConversationContactInbox[],
-  ): Promise<(T & ContactTagPreview) | null> => {
+  ): Promise<(Omit<T, "displayName"> & ContactTagPreview) | null> => {
     if (!contact) {
       return null
     }
@@ -231,7 +233,7 @@ const createConversationContactResolver = (
       avatars.set(key, avatar)
     }
     const resolved = {
-      ...contact,
+      ...withoutInternalName(contact),
       avatar: await avatar,
       ...(tagPreviews.get(contact.id) ?? NO_TAGS),
     }

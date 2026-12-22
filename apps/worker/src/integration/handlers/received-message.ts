@@ -2343,6 +2343,7 @@ export const receiveReview = async (
       postId: merged.providerReviewKey,
       fromId: merged.reviewerExternalId,
       fromName: merged.reviewerName ?? undefined,
+      fromDisplayName: merged.reviewerName ?? undefined,
       // Built from the merged row, not the event: an add without text after an
       // edit that set it keeps that text.
       message: merged.text ?? "",
@@ -2512,6 +2513,7 @@ const handleReviewComment = async (props: {
       sourceId: commentData.fromId,
       sourceConversationId: reviewConversationSourceId(review.id),
       firstName: commentData.fromName,
+      displayName: commentData.fromDisplayName,
       sourceUsername: commentData.fromUsername,
     },
     inbox,
@@ -2752,6 +2754,7 @@ const handleComment = async (
     sourceId: commentData.fromId,
     sourceConversationId: commentData.postId,
     firstName: tiktokIdentity?.displayName ?? commentData.fromName,
+    displayName: commentData.fromDisplayName,
     // Instagram only: the handle is the sole way to match an `@mention` in a
     // comment back to a known contact, since its webhook carries no tagged-user
     // ids. Facebook sends no username here and matches on `sourceId` instead.

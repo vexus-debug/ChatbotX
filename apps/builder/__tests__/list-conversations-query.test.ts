@@ -511,6 +511,46 @@ describe("listConversations / findConversation attachment count", () => {
     )
   })
 
+  test("list and find never hand the stored full-name text to the client", async () => {
+    const conversation = {
+      id: "conv-1",
+      workspaceId: "ws-1",
+      contactId: "contact-1",
+      lastActivityAt: new Date("2026-01-01T00:00:00Z"),
+      contactInboxes: [],
+      contact: {
+        id: "contact-1",
+        avatar: null,
+        email: null,
+        phoneNumber: null,
+        fullName: "Anh Tran Tuan",
+        displayName: "Anh Tran Tuan",
+      },
+      assignedUser: null,
+      assignedInboxTeam: null,
+      conversationParticipants: [],
+    }
+    mocks.listInboxPage.mockResolvedValue({
+      rows: [conversation],
+      nextCursor: null,
+    })
+    mocks.findWithFullRelations.mockResolvedValue(conversation)
+
+    const listed = await listConversations(
+      { workspaceId: "ws-1" },
+      { includeEmailAndPhone: true },
+    )
+    const found = await findConversation(
+      { id: "conv-1", workspaceId: "ws-1" },
+      { includeEmailAndPhone: true },
+    )
+
+    for (const contact of [listed.data[0]?.contact, found.data.contact]) {
+      expect(contact).toMatchObject({ fullName: "Anh Tran Tuan" })
+      expect(contact).not.toHaveProperty("displayName")
+    }
+  })
+
   test("keeps a mirrored contact avatar's raw storage key unchanged", async () => {
     const conversation = {
       id: "conv-1",

@@ -50,6 +50,15 @@ vi.mock("@chatbotx.io/business/errors", () => ({
   notFoundException: (message: string) => new Error(message),
 }))
 
+// Fixtures are partial rows: keep the schema's real column omissions only.
+vi.mock("../src/features/contacts/schema/resource", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../src/features/contacts/schema/resource")
+    >()
+  return { ...actual, contactResource: actual.contactResource.partial() }
+})
+
 vi.mock("@/integration", () => ({
   integrations: {
     messenger: { runChannelHandler: mocks.messengerRunChannelHandler },
@@ -442,6 +451,31 @@ describe("refreshContactProfileAction — service outcomes are returned, never t
     mocks.messengerRunChannelHandler.mockResolvedValueOnce(null)
 
     await expect(callAction({})).resolves.toEqual({ status: "unavailable" })
+  })
+
+  test("never returns the internal columns of the refreshed contact", async () => {
+    mocks.findContactInboxByUncached.mockResolvedValueOnce({
+      id: "ci-1",
+      contactId: "contact-1",
+      channel: "messenger",
+      inboxId: "inbox-1",
+      sourceId: "source-1",
+    })
+    mocks.refresh.mockResolvedValueOnce({
+      status: "updated",
+      contact: {
+        id: "contact-1",
+        fullName: "Jane Doe",
+        displayName: "Jane Doe",
+        tagsChangedAt: new Date(0),
+        phoneNumberClearedAt: new Date(0),
+      },
+    })
+
+    await expect(callAction({})).resolves.toEqual({
+      status: "updated",
+      contact: { id: "contact-1", fullName: "Jane Doe" },
+    })
   })
 
   test("happy path returns status:'updated' with a ContactResource-shaped contact", async () => {

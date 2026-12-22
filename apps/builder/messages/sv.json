@@ -91,6 +91,14 @@
     "syncMessages": "Synkronisera meddelanden från kanalen",
     "syncMessagesDone": "{count} saknade meddelanden synkroniserade",
     "syncMessagesUpToDate": "Meddelandena är uppdaterade",
+    "syncMessagesAndContact": "Synkronisera meddelanden och kontaktuppgifter från kanalen",
+    "syncContact": "Synkronisera kontaktuppgifter från kanalen",
+    "syncMessagesFailed": "Meddelandena kunde inte synkroniseras",
+    "syncContactDone": "Kontaktuppgifterna synkroniserades",
+    "syncContactUpToDate": "Kontaktuppgifterna är aktuella",
+    "syncContactCoolingDown": "Kontaktuppgifterna kontrollerades nyss. Försök igen om några minuter.",
+    "syncContactUnavailable": "Kanalen returnerade inga kontaktuppgifter. Försök igen senare.",
+    "syncContactFailed": "Kontaktuppgifterna kunde inte synkroniseras",
     "messagePlaceholder": "Meddelande...",
     "more": "Mer",
     "moreOptions": "Fler alternativ",
@@ -3312,7 +3320,8 @@
       "placeholder": "ChatbotX"
     },
     "fullName": {
-      "label": "Fullständigt namn"
+      "label": "Fullständigt namn",
+      "hint": "Namnet som visas i din inkorg."
     },
     "function": {
       "label": "Funktion"

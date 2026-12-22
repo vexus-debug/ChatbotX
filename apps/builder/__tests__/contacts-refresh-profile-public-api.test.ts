@@ -105,8 +105,44 @@ describe("POST /v1/contacts/{identifier}/refresh-profile", () => {
       workspaceId: "workspace-1",
       contactId: "contact-1",
       contactInboxId: "ci-1",
+      mode: "explicit",
       canViewEmailAndPhone: true,
     })
+  })
+
+  test("without contactInboxId it still asks for the explicit refresh and leaves the inbox choice to the lib", async () => {
+    refreshContactProfile.mockResolvedValueOnce({
+      status: "skipped",
+      reason: "channelNotCapable",
+    })
+
+    await expect(
+      procedure.handler?.({
+        context: { workspace: { id: "workspace-1" } },
+        input: { identifier: "id:123" },
+      }),
+    ).resolves.toEqual({ status: "skipped", reason: "channelNotCapable" })
+
+    expect(refreshContactProfile).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      contactId: "contact-1",
+      contactInboxId: undefined,
+      mode: "explicit",
+      canViewEmailAndPhone: true,
+    })
+  })
+
+  test("a caller cannot pick the mode: the public route is always explicit", async () => {
+    refreshContactProfile.mockResolvedValueOnce({ status: "unavailable" })
+
+    await procedure.handler?.({
+      context: { workspace: { id: "workspace-1" } },
+      input: { identifier: "id:123", mode: "automatic" },
+    })
+
+    expect(refreshContactProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "explicit" }),
+    )
   })
 
   test("tells the refresh to mask email/phone for a member without emailAndPhone", async () => {

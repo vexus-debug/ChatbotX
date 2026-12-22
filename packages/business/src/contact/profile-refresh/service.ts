@@ -18,6 +18,7 @@ import {
   isContactProfileRefreshCoolingDown,
   startContactProfileRefreshCooldown,
 } from "./cooldown"
+import { hasGuessedNames } from "./name-guard"
 import {
   buildContactProfileUpdate,
   COOLDOWN_BY_PROFILE_SOURCE,
@@ -64,6 +65,14 @@ export type RefreshContactProfileInput = {
   source: ContactProfileNameSource // decides cooldown policy via COOLDOWN_BY_PROFILE_SOURCE
   accessScope?: ContactAccessScope // builder passes it; worker omits
   fetchProfile: ContactProfileFetcher // strategy — the app's channel call or the parsed payload
+  /**
+   * `automatic` (default): fills a nameless contact, or only the details of a
+   * named one. `explicit`: a member or API caller asked for a refresh, so a
+   * named contact is looked up too: the names no member edited and the avatar
+   * are replaced (a hand-set avatar stays); gender, locale, timezone
+   * and language are filled only while empty.
+   */
+  mode?: "automatic" | "explicit"
 }
 
 const EXTERNAL_URL_PATTERN = /^https?:\/\//
@@ -75,6 +84,21 @@ const EXTERNAL_URL_PATTERN = /^https?:\/\//
  */
 const isManagedAvatarObject = (avatar: string): boolean =>
   !EXTERNAL_URL_PATTERN.test(avatar) && avatar.includes("/avatars/")
+
+/**
+ * An avatar a member or API caller uploaded for the contact, as opposed to the
+ * channel's own picture. Uploads go to `.../contacts/<id>/avatar/<id>`
+ * (`ContactService.resolveAvatarPath`), the channel profile lookups to
+ * `.../avatars/<id>` or a channel URL, so a refresh can leave the first kind
+ * alone.
+ */
+export const isHandSetAvatar = (avatar: string | null): boolean =>
+  Boolean(
+    avatar &&
+      !EXTERNAL_URL_PATTERN.test(avatar) &&
+      avatar.includes("/contacts/") &&
+      avatar.includes("/avatar/"),
+  )
 
 /**
  * Best-effort deletion of a managed avatar object this attempt just uploaded
@@ -248,9 +272,11 @@ type ContactWriteContext = {
 }
 
 /**
- * Shared core behind `applyContactProfile`/`applyContactProfileIfNameEmpty`:
- * capture the previous avatar, run `write`, then best-effort delete the
- * superseded managed avatar object. `write` is `contactService.update` for
+ * Shared core behind `applyContactProfile`, `applyContactProfileIfNameEmpty` and
+ * `applyContactProfileUnlessNamesEdited`:
+ * capture the previous avatar (the caller's `knownPreviousAvatar` when it
+ * already has it), run `write`, then best-effort delete the superseded managed
+ * avatar object. `write` is `contactService.update` for
  * an unconditional write, `updateIfProfileNameEmpty` for a conditional one —
  * its own `undefined` return (conditional write matched zero rows) is
  * passed straight through. Every `uploader.deleteObject` call is
@@ -262,6 +288,7 @@ const applyProfile = async (
     ctx: ContactWriteContext,
     update: ContactProfileUpdate,
   ) => Promise<ContactModel | undefined>,
+  knownPreviousAvatar?: string | null,
 ): Promise<ContactModel | undefined> => {
   const { workspaceId, contactId, accessScope, update } = input
 
@@ -269,15 +296,15 @@ const applyProfile = async (
   // on every run, so capture the current avatar first and delete it once the
   // new one is persisted — otherwise repeated syncs orphan storage objects.
   const previousAvatar =
-    update.avatar === undefined
-      ? undefined
-      : (
+    knownPreviousAvatar === undefined && update.avatar !== undefined
+      ? (
           await contactService.findById({
             workspaceId,
             id: contactId,
             accessScope,
           })
         )?.avatar
+      : knownPreviousAvatar
 
   const updated = await write(
     { workspaceId, id: contactId, accessScope },
@@ -288,9 +315,22 @@ const applyProfile = async (
     return
   }
 
+  // A guarded write can leave the stored avatar alone (a picture set while the
+  // lookup was in flight): the object just uploaded is then the orphan, and
+  // the one now stored is not ours to delete.
+  if (update.avatar && updated.avatar !== update.avatar) {
+    await discardUploadedAvatar(update.avatar)
+    return updated
+  }
+
+  // No picture was written, so nothing was superseded.
+  if (update.avatar === undefined) {
+    return updated
+  }
+
   if (
     previousAvatar &&
-    previousAvatar !== update.avatar &&
+    previousAvatar !== updated.avatar &&
     isManagedAvatarObject(previousAvatar)
   ) {
     try {
@@ -305,6 +345,32 @@ const applyProfile = async (
 
   return updated
 }
+
+/**
+ * The explicit refresh's write via `contactService.updateProfileUnlessNamesEdited`
+ * (`notEdited`): same avatar compensation as every profile write. `seenAvatar`
+ * is the avatar the caller read before its channel lookup: the new one is
+ * stored only while that is still the stored one, and it is the avatar to
+ * delete once superseded. Resolves `undefined` when nothing was written: the
+ * contact is gone or outside the caller's scope, or the guarded write matched
+ * no row.
+ */
+const applyContactProfileUnlessNamesEdited = async (
+  input: ApplyContactProfileInput & { seenAvatar: string | null },
+): Promise<ContactModel | undefined> =>
+  await applyProfile(
+    input,
+    (ctx, { avatar, ...update }) =>
+      contactService.updateProfileUnlessNamesEdited(ctx, {
+        update,
+        mode: "notEdited",
+        avatar:
+          avatar === undefined
+            ? undefined
+            : { value: avatar, seen: input.seenAvatar },
+      }),
+    input.seenAvatar,
+  )
 
 /**
  * Unconditional write — `contactService.update` never returns falsy, so
@@ -334,12 +400,15 @@ export const applyContactProfileIfNameEmpty = async (
 
 /**
  * Fills a named contact's empty gender, locale, timezone and language from the
- * channel. Never touches the name or avatar, nor a value already stored.
- * Optional data nobody asked for, so a failure is only logged: no Error Log
- * row and no cooldown.
+ * channel, and corrects first and last names that are still a guessed split of
+ * the full name (`guessedOnly`) using the same lookup: no extra channel call.
+ * Never touches the avatar, nor any other value already stored. Optional data
+ * nobody asked for, so a failure is only logged: no Error Log row and no
+ * cooldown.
  */
 const fillMissingDetails = async (
   input: RefreshContactProfileInput,
+  contact: ContactModel,
 ): Promise<ContactProfileRefreshResult> => {
   const { workspaceId, contactId, contactInbox, accessScope, fetchProfile } =
     input
@@ -352,23 +421,35 @@ const fillMissingDetails = async (
       profile,
       buildContactProfileUpdate(profile),
     )
-    const { gender, locale, timezone } = update
+    const { gender, locale, timezone, firstName, lastName, displayName } =
+      update
+    const names = { firstName, lastName, displayName }
+    const correctedNames = hasGuessedNames(contact, names)
+      ? await contactService.updateProfileUnlessNamesEdited(
+          { workspaceId, id: contactId, accessScope },
+          { update: names, mode: "guessedOnly" },
+        )
+      : undefined
+    const otherwise = (
+      result: ContactProfileRefreshResult,
+    ): ContactProfileRefreshResult =>
+      correctedNames ? { status: "updated", contact: correctedNames } : result
     if (!(gender || locale || timezone)) {
-      return { status: "unavailable" }
+      return otherwise({ status: "unavailable" })
     }
-    const contact = await contactService.fillEmptyProfileDetails(
+    const filled = await contactService.fillEmptyProfileDetails(
       { workspaceId, id: contactId, accessScope },
       { gender, locale, timezone },
     )
-    if (!contact) {
-      return { status: "skipped", reason: "profileComplete" }
+    if (!filled) {
+      return otherwise({ status: "skipped", reason: "profileComplete" })
     }
     const storedLanguage = await writeContactInboxLanguageIfEmpty({
       workspaceId,
       contactInbox,
       language,
     })
-    return { status: "updated", contact, language: storedLanguage }
+    return { status: "updated", contact: filled, language: storedLanguage }
   } catch (error) {
     logger.warn(
       { err: error, workspaceId, contactId, channel: contactInbox.channel },
@@ -396,7 +477,9 @@ const refresh = async (
     source,
     accessScope,
     fetchProfile,
+    mode = "automatic",
   } = input
+  const isExplicit = mode === "explicit"
 
   if (
     source === "channelApi" &&
@@ -410,10 +493,10 @@ const refresh = async (
     id: contactId,
     accessScope,
   })
-  if (!hasEmptyProfileName(contact)) {
+  if (!(isExplicit || hasEmptyProfileName(contact))) {
     return source === "channelApi" &&
       isMissingLateProfileDetails(contactInbox.channel as ChannelType, contact)
-      ? await fillMissingDetails(input)
+      ? await fillMissingDetails(input, contact)
       : { status: "skipped", reason: "profileComplete" }
   }
 
@@ -463,22 +546,45 @@ const refresh = async (
       ? normalizeChannelApiProfile(profile, update)
       : { update, language: undefined }
 
+  // A picture a member uploaded is not the channel's to replace.
+  const keepsHandSetAvatar = isExplicit && isHandSetAvatar(contact.avatar)
+  if (keepsHandSetAvatar) {
+    await discardUploadedAvatar(finalizedUpdate.avatar)
+  }
+  const writeUpdate = keepsHandSetAvatar
+    ? { ...finalizedUpdate, avatar: undefined }
+    : finalizedUpdate
+
   try {
-    // The atomic conditional write folds the "name still empty" check into
-    // the write itself instead of a separate read before the write — an
-    // operator or a concurrent refresh filling the name while `fetchProfile`
-    // was in flight can no longer be clobbered: the write simply matches
-    // zero rows, surfaced here as `undefined`.
-    const updatedContact = await applyContactProfileIfNameEmpty({
+    // The atomic conditional write folds the "name still empty" check (or, for
+    // an explicit refresh, "no member edited the names") into the write itself
+    // instead of a separate read before the write — an operator or a
+    // concurrent refresh changing the name while `fetchProfile` was in flight
+    // can no longer be clobbered: the automatic write simply matches zero
+    // rows, surfaced here as `undefined`.
+    const writeInput = {
       workspaceId,
       contactId,
       accessScope,
-      update: finalizedUpdate,
-    })
+      update: writeUpdate,
+    }
+    const updatedContact = isExplicit
+      ? await applyContactProfileUnlessNamesEdited({
+          ...writeInput,
+          seenAvatar: contact.avatar,
+        })
+      : await applyContactProfileIfNameEmpty(writeInput)
     if (!updatedContact) {
       // Raced, not failed — no cooldown.
-      await discardUploadedAvatar(finalizedUpdate.avatar)
+      await discardUploadedAvatar(writeUpdate.avatar)
       return { status: "skipped", reason: "profileComplete" }
+    }
+    // An explicit refresh leaves the contact eligible for the next one, so a
+    // repeated call (an API client in a loop) would call the channel and
+    // upload an avatar every time: it waits like a failed attempt does. An
+    // automatic one is done once the name is filled.
+    if (isExplicit) {
+      await startCooldownIfApplicable(source, contactInbox.id)
     }
     const storedLanguage = await writeContactInboxLanguageIfEmpty({
       workspaceId,
@@ -491,7 +597,7 @@ const refresh = async (
       language: storedLanguage,
     }
   } catch (error) {
-    await discardUploadedAvatar(finalizedUpdate.avatar)
+    await discardUploadedAvatar(writeUpdate.avatar)
     await recordProfileRefreshFailure({
       channel: contactInbox.channel,
       workspaceId,

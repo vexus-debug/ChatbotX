@@ -7,11 +7,12 @@ import {
   contactService,
   type OnDemandProfileChannel,
 } from "@chatbotx.io/business"
+import { newestOnDemandInboxes } from "@chatbotx.io/business/contact-profile-rules"
 import { maskContactEmailAndPhone } from "@chatbotx.io/business/contact-utils"
 import { notFoundException } from "@chatbotx.io/business/errors"
 import type { ChannelType } from "@chatbotx.io/database/partials"
 import type { RefreshContactProfileResult } from "../schema/action"
-import type { ContactResource } from "../schema/resource"
+import { contactResource } from "../schema/resource"
 import { profileFetcherFactories } from "./profile-fetcher-factories"
 
 // Maps the channel-agnostic service result onto the builder's client
@@ -24,7 +25,7 @@ const toClientResult = (
 ): RefreshContactProfileResult => {
   switch (result.status) {
     case "updated": {
-      const contact = result.contact as ContactResource
+      const contact = contactResource.parse(result.contact)
       return {
         status: "updated",
         contact: canViewEmailAndPhone
@@ -49,7 +50,13 @@ const toClientResult = (
 export const refreshContactProfile = async (input: {
   workspaceId: string
   contactId: string
-  contactInboxId: string
+  /**
+   * The inbox to look the profile up in. Omitted: the contact's newest
+   * on-demand-capable one, or `channelNotCapable` when it has none.
+   */
+  contactInboxId?: string
+  /** `explicit` is a member or API caller asking for the refresh. */
+  mode?: "automatic" | "explicit"
   accessScope?: ContactAccessScope
   /** A member without `emailAndPhone` gets the returned contact masked. */
   canViewEmailAndPhone: boolean
@@ -58,6 +65,7 @@ export const refreshContactProfile = async (input: {
     workspaceId,
     contactId,
     contactInboxId,
+    mode,
     accessScope,
     canViewEmailAndPhone,
   } = input
@@ -71,10 +79,21 @@ export const refreshContactProfile = async (input: {
     accessScope,
   })
 
-  const contactInbox = await contactInboxService.findByUncached({
-    where: { id: contactInboxId, contactId },
-  })
+  const contactInbox = contactInboxId
+    ? await contactInboxService.findByUncached({
+        where: { id: contactInboxId, contactId },
+      })
+    : newestOnDemandInboxes(
+        // Uncached and with the inbox, so a disconnected one is left out.
+        await contactInboxService.listByContactIdUncached({
+          workspaceId,
+          contactId,
+        }),
+      )[0]
   if (!contactInbox) {
+    if (!contactInboxId) {
+      return { status: "skipped", reason: "channelNotCapable" }
+    }
     throw notFoundException("Contact inbox not found")
   }
 
@@ -101,6 +120,7 @@ export const refreshContactProfile = async (input: {
       sourceId: contactInbox.sourceId,
     },
     source: "channelApi",
+    mode,
     accessScope,
     fetchProfile,
   })

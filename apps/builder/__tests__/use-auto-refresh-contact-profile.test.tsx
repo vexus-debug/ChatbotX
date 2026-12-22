@@ -30,21 +30,23 @@ vi.mock("@/features/contacts/actions/refresh-contact-profile.action", () => ({
     refreshContactProfileActionMock(...args),
 }))
 
-vi.mock("@chatbotx.io/business/contact-profile-rules", () => ({
-  hasEmptyProfileName: (contact: {
-    firstName?: string | null
-    lastName?: string | null
-  }) => !(contact.firstName?.trim() || contact.lastName?.trim()),
-  hasOnDemandProfileApi: (channel: string) =>
-    channel === "messenger" ||
-    channel === "instagram" ||
-    channel === "zalo" ||
-    channel === "telegram",
-  isMissingLateProfileDetails: (
-    channel: string,
-    contact: { gender?: string | null },
-  ) => channel === "messenger" && contact.gender === null,
-}))
+vi.mock(
+  "@chatbotx.io/business/contact-profile-rules",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@chatbotx.io/business/contact-profile-rules")
+    >()),
+    hasOnDemandProfileApi: (channel: string) =>
+      channel === "messenger" ||
+      channel === "instagram" ||
+      channel === "zalo" ||
+      channel === "telegram",
+    isMissingLateProfileDetails: (
+      channel: string,
+      contact: { gender?: string | null },
+    ) => channel === "messenger" && contact.gender === null,
+  }),
+)
 
 const updateContactMock = vi.fn()
 const fillContactInboxLanguageMock = vi.fn()
@@ -70,6 +72,7 @@ type TestContact = {
   avatar?: string | null
   firstName: string | null
   lastName: string | null
+  fullName?: string | null
   gender?: string | null
 }
 type TestContactInbox = {
@@ -90,6 +93,7 @@ const namelessContact = (id: string): TestContact => ({
   avatar: null,
   firstName: null,
   lastName: null,
+  fullName: null,
 })
 
 const conversation = (
@@ -240,7 +244,12 @@ describe("useAutoRefreshContactProfile", () => {
     render(
       conversation({
         contactId: "contact-2",
-        contact: { id: "contact-2", firstName: "Jane", lastName: null },
+        contact: {
+          id: "contact-2",
+          firstName: "Jane",
+          lastName: null,
+          fullName: "Jane",
+        },
         contactInboxes: [
           { id: "ci-2", channel: "messenger", lastMessageAt: null },
         ],
@@ -257,6 +266,7 @@ describe("useAutoRefreshContactProfile", () => {
         id: "contact-details",
         firstName: "Jane",
         lastName: null,
+        fullName: "Jane",
         gender: null,
       },
       contactInboxes: [
@@ -395,7 +405,12 @@ describe("useAutoRefreshContactProfile", () => {
     })
     const conv2 = conversation({
       contactId: "contact-6",
-      contact: { id: "contact-6", firstName: "Bob", lastName: null },
+      contact: {
+        id: "contact-6",
+        firstName: "Bob",
+        lastName: null,
+        fullName: "Bob",
+      },
       contactInboxes: [
         { id: "ci-6", channel: "messenger", lastMessageAt: null },
       ],
@@ -462,6 +477,7 @@ describe("useAutoRefreshContactProfile", () => {
       avatar: "avatars/contact-8.png",
       firstName: "Jane",
       lastName: "Doe",
+      fullName: "Jane",
     }
 
     await act(async () => {
@@ -530,7 +546,12 @@ describe("useAutoRefreshContactProfile", () => {
     })
     const convB = conversation({
       contactId: "contact-b3",
-      contact: { id: "contact-b3", firstName: "Present", lastName: null },
+      contact: {
+        id: "contact-b3",
+        firstName: "Present",
+        lastName: null,
+        fullName: "Present",
+      },
       contactInboxes: [
         { id: "ci-b3", channel: "messenger", lastMessageAt: null },
       ],
@@ -662,8 +683,18 @@ describe("useAutoRefreshContactProfile", () => {
     render(convB, setContactData)
     expect(refreshContactProfileActionMock).toHaveBeenCalledTimes(2)
 
-    const contactA = { id: "contact-a", firstName: "Alice", lastName: null }
-    const contactB = { id: "contact-b", firstName: "Bob", lastName: null }
+    const contactA = {
+      id: "contact-a",
+      firstName: "Alice",
+      lastName: null,
+      fullName: "Alice",
+    }
+    const contactB = {
+      id: "contact-b",
+      firstName: "Bob",
+      lastName: null,
+      fullName: "Bob",
+    }
 
     // B resolves first (a real Graph/Telegram round trip has no fixed
     // ordering) — panel is still showing B, so both store and panel are
@@ -708,7 +739,12 @@ describe("useAutoRefreshContactProfile", () => {
     })
     const convB = conversation({
       contactId: "contact-b2",
-      contact: { id: "contact-b2", firstName: "Present", lastName: null },
+      contact: {
+        id: "contact-b2",
+        firstName: "Present",
+        lastName: null,
+        fullName: "Present",
+      },
       contactInboxes: [
         { id: "ci-b2", channel: "messenger", lastMessageAt: null },
       ],
@@ -718,7 +754,12 @@ describe("useAutoRefreshContactProfile", () => {
     render(convA, setContactData)
     expect(refreshContactProfileActionMock).toHaveBeenCalledTimes(1)
 
-    const contactA = { id: "contact-a2", firstName: "Alice", lastName: null }
+    const contactA = {
+      id: "contact-a2",
+      firstName: "Alice",
+      lastName: null,
+      fullName: "Alice",
+    }
 
     // A resolves while the panel is STILL showing A.
     await act(async () => {
@@ -764,7 +805,11 @@ describe("useAutoRefreshContactProfile", () => {
       resolve({
         data: {
           status: "updated",
-          contact: { id: "contact-unmount", firstName: "Late" },
+          contact: {
+            id: "contact-unmount",
+            firstName: "Late",
+            fullName: "Late",
+          },
         },
       })
       await Promise.resolve()
@@ -792,6 +837,7 @@ describe("useAutoRefreshContactProfile", () => {
       id: "contact-strict",
       firstName: "Jane",
       lastName: "Doe",
+      fullName: "Jane",
     }
 
     await act(async () => {

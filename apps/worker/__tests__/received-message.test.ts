@@ -4481,6 +4481,56 @@ describe("receiveMessage — new contact MAC gate", () => {
     expect(rows).toContainEqual(expect.objectContaining({ language: "ja" }))
   })
 
+  test("inserts the profile's full name next to its first and last name for a new contact", async () => {
+    mockRunChannelHandler.mockImplementation(
+      (_domain: string, action: string) => {
+        if (action === "getProfile") {
+          return Promise.resolve({
+            sourceId: "psid-123",
+            firstName: "Tuan",
+            lastName: "Anh",
+            displayName: "Anh Tran Tuan",
+          })
+        }
+        return Promise.resolve({
+          message: { ...baseIncomingMessage, attachments: [] },
+          contact: { sourceId: "psid-123" },
+          postbackAction: null,
+          quickReplyAction: null,
+          ref: null,
+        })
+      },
+    )
+    mockCreateNewContactWithMac.mockResolvedValue({
+      ok: true,
+      value: {
+        newContact: {
+          ...fakeContact,
+          id: "contact-new",
+          blockedAt: null,
+          createdAt: new Date("2026-06-21T00:00:00Z"),
+        },
+        contactInbox: {
+          ...fakeContactInbox,
+          id: "ci-new",
+          contactId: "contact-new",
+        },
+        conversation: fakeConversation,
+      },
+    })
+
+    await receiveMessage(baseProps)
+
+    const rows = await runCapturedNewContactCreate()
+    expect(rows).toContainEqual(
+      expect.objectContaining({
+        firstName: "Tuan",
+        lastName: "Anh",
+        displayName: "Anh Tran Tuan",
+      }),
+    )
+  })
+
   test("persists inbound payload tracking in the same activity update", async () => {
     mockRunChannelHandler.mockResolvedValue({
       message: {
@@ -6285,6 +6335,27 @@ describe("contact source taxonomy", () => {
     )
     expect(metaReferralToContactSource("UNKNOWN")).toBeUndefined()
     expect(metaReferralToContactSource()).toBeUndefined()
+  })
+
+  test("inserts a commenter's full name as given", async () => {
+    await receiveComment({
+      integrationType: "messenger",
+      integrationIdentifier: "inbox-1",
+      commentData: {
+        commentId: "comment-1",
+        fromId: "commenter-1",
+        fromName: "Anh Tran Tuan",
+        fromDisplayName: "Anh Tran Tuan",
+        message: "hello",
+        postId: "post-1",
+        createdTime: 0,
+      },
+    })
+
+    const rows = await runCapturedNewContactCreate()
+    expect(rows).toContainEqual(
+      expect.objectContaining({ displayName: "Anh Tran Tuan" }),
+    )
   })
 
   test("writes comments as the source for feed comment contacts", async () => {

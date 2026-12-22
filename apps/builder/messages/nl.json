@@ -22,6 +22,14 @@
     "syncMessages": "Berichten van kanaal synchroniseren",
     "syncMessagesDone": "{count} ontbrekende berichten gesynchroniseerd",
     "syncMessagesUpToDate": "Berichten zijn up-to-date",
+    "syncMessagesAndContact": "Berichten en contactgegevens van het kanaal synchroniseren",
+    "syncContact": "Contactgegevens van het kanaal synchroniseren",
+    "syncMessagesFailed": "De berichten konden niet worden gesynchroniseerd",
+    "syncContactDone": "Contactgegevens gesynchroniseerd",
+    "syncContactUpToDate": "Contactgegevens zijn up-to-date",
+    "syncContactCoolingDown": "De contactgegevens zijn zojuist gecontroleerd. Probeer het over een paar minuten opnieuw.",
+    "syncContactUnavailable": "Het kanaal gaf geen contactgegevens terug. Probeer het later opnieuw.",
+    "syncContactFailed": "De contactgegevens konden niet worden gesynchroniseerd",
     "archive": "Archiveren",
     "archiveConversation": "Gesprek archiveren",
     "assign": "Toewijzen",
@@ -2293,7 +2301,8 @@
       "label": "API-toegangstoken"
     },
     "fullName": {
-      "label": "Volledige naam"
+      "label": "Volledige naam",
+      "hint": "Naam die in je inbox wordt getoond."
     },
     "botFields": {
       "label": "Botvelden"

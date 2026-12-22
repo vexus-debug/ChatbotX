@@ -22,6 +22,14 @@
     "syncMessages": "مزامنة الرسائل من القناة",
     "syncMessagesDone": "تمت مزامنة {count} من الرسائل المفقودة",
     "syncMessagesUpToDate": "الرسائل محدّثة",
+    "syncMessagesAndContact": "مزامنة الرسائل ومعلومات جهة الاتصال من القناة",
+    "syncContact": "مزامنة معلومات جهة الاتصال من القناة",
+    "syncMessagesFailed": "تعذّرت مزامنة الرسائل",
+    "syncContactDone": "تمت مزامنة معلومات جهة الاتصال",
+    "syncContactUpToDate": "معلومات جهة الاتصال محدّثة",
+    "syncContactCoolingDown": "تم فحص معلومات جهة الاتصال قبل لحظات. حاول مرة أخرى بعد بضع دقائق.",
+    "syncContactUnavailable": "لم تُرجع القناة معلومات جهة الاتصال. حاول مرة أخرى لاحقًا.",
+    "syncContactFailed": "تعذّرت مزامنة معلومات جهة الاتصال",
     "archive": "أرشفة",
     "archiveConversation": "أرشفة المحادثة",
     "assign": "إسناد",
@@ -2807,7 +2815,8 @@
       "label": "رمز وصول API"
     },
     "fullName": {
-      "label": "الاسم الكامل"
+      "label": "الاسم الكامل",
+      "hint": "الاسم المعروض في صندوق الوارد."
     },
     "botFields": {
       "label": "حقول البوت"

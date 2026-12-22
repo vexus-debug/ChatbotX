@@ -48,6 +48,8 @@ export type IncomingContact = {
   phoneNumberId?: string
   firstName?: string
   lastName?: string
+  /** The full name exactly as the channel gives it; optional. */
+  displayName?: string
   email?: string
   avatar?: string
   gender?: string

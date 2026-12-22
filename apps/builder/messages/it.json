@@ -1171,7 +1171,8 @@
       "label": "Token di accesso API"
     },
     "fullName": {
-      "label": "Nome completo"
+      "label": "Nome completo",
+      "hint": "Nome mostrato nella tua casella di posta."
     },
     "botFields": {
       "label": "Campi del bot"
@@ -1774,6 +1775,14 @@
     "syncMessages": "Sincronizza i messaggi dal canale",
     "syncMessagesDone": "{count} messaggi mancanti sincronizzati",
     "syncMessagesUpToDate": "I messaggi sono aggiornati",
+    "syncMessagesAndContact": "Sincronizza messaggi e informazioni del contatto dal canale",
+    "syncContact": "Sincronizza le informazioni del contatto dal canale",
+    "syncMessagesFailed": "Impossibile sincronizzare i messaggi",
+    "syncContactDone": "Informazioni del contatto sincronizzate",
+    "syncContactUpToDate": "Le informazioni del contatto sono aggiornate",
+    "syncContactCoolingDown": "Le informazioni del contatto sono state controllate poco fa. Riprova tra qualche minuto.",
+    "syncContactUnavailable": "Il canale non ha restituito informazioni sul contatto. Riprova più tardi.",
+    "syncContactFailed": "Impossibile sincronizzare le informazioni del contatto",
     "archive": "Archivia",
     "archiveConversation": "Archivia conversazione",
     "assign": "Assegna",

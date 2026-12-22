@@ -26,6 +26,7 @@ const findByIdMock = vi.fn()
 const updateMock = vi.fn()
 const updateIfProfileNameEmptyMock = vi.fn()
 const fillEmptyProfileDetailsMock = vi.fn()
+const updateProfileUnlessNamesEditedMock = vi.fn()
 vi.mock("../src/contact/service", () => ({
   contactService: {
     findByIdOrFail: findByIdOrFailMock,
@@ -33,6 +34,7 @@ vi.mock("../src/contact/service", () => ({
     update: updateMock,
     updateIfProfileNameEmpty: updateIfProfileNameEmptyMock,
     fillEmptyProfileDetails: fillEmptyProfileDetailsMock,
+    updateProfileUnlessNamesEdited: updateProfileUnlessNamesEditedMock,
   },
 }))
 
@@ -62,15 +64,20 @@ const {
   hasOnDemandProfileApi,
   hasProfileName,
   isContactProfileRefreshCoolingDown,
+  isHandSetAvatar,
+  newestOnDemandInboxes,
   PROFILE_NAME_BLANK_CHARACTERS,
   PROFILE_REFRESH_COOLDOWN_SECONDS,
   resolveInboundProfileNameSource,
   startContactProfileRefreshCooldown,
 } = await import("../src/contact/profile-refresh")
 
+const { hasGuessedNames } = await import(
+  "../src/contact/profile-refresh/name-guard"
+)
 const { channelTypes } = await import("@chatbotx.io/database/partials")
 
-const NAMELESS_CONTACT = { firstName: null, lastName: null }
+const NAMELESS_CONTACT = { firstName: null, lastName: null, fullName: null }
 const CONTACT_INBOX = {
   id: "inbox-1",
   channel: "messenger",
@@ -144,34 +151,20 @@ describe("PROFILE_NAME_BLANK_CHARACTERS", () => {
 })
 
 describe("hasEmptyProfileName", () => {
-  test("both blank → true", () => {
-    expect(hasEmptyProfileName({ firstName: null, lastName: null })).toBe(true)
+  // `fullName` is what the triggers compute from displayName, else first + last,
+  // so it is blank exactly when every name is.
+  test.each([
+    ["null", null],
+    ["whitespace-only", "   "],
+    ["tab and newline", "\t\n"],
+    ["NBSP and ideographic space", "\u00A0\u3000"],
+  ])("a %s full name → true", (_label, fullName) => {
+    expect(hasEmptyProfileName({ fullName })).toBe(true)
   })
 
-  test("both whitespace-only → true", () => {
-    expect(hasEmptyProfileName({ firstName: "   ", lastName: "  " })).toBe(true)
-  })
-
-  test("tab-only firstName, newline-only lastName → true", () => {
-    expect(hasEmptyProfileName({ firstName: "\t", lastName: "\n" })).toBe(true)
-  })
-
-  test("NBSP-only firstName, ideographic-space-only lastName → true", () => {
-    expect(
-      hasEmptyProfileName({ firstName: "\u00A0", lastName: "\u3000" }),
-    ).toBe(true)
-  })
-
-  test("firstName only → false", () => {
-    expect(hasEmptyProfileName({ firstName: "Jane", lastName: null })).toBe(
-      false,
-    )
-  })
-
-  test("lastName only → false", () => {
-    expect(hasEmptyProfileName({ firstName: null, lastName: "Doe" })).toBe(
-      false,
-    )
+  test("a full name → false, whether it came from the parts or from displayName", () => {
+    expect(hasEmptyProfileName({ fullName: "Jane" })).toBe(false)
+    expect(hasEmptyProfileName({ fullName: "Anh Tran Tuan" })).toBe(false)
   })
 })
 
@@ -194,6 +187,10 @@ describe("hasProfileName", () => {
 
   test("lastName only → true", () => {
     expect(hasProfileName({ lastName: "Doe" })).toBe(true)
+  })
+
+  test("displayName only → true", () => {
+    expect(hasProfileName({ displayName: "Anh Tran Tuan" })).toBe(true)
   })
 })
 
@@ -228,6 +225,31 @@ describe("buildContactProfileUpdate", () => {
     })
   })
 
+  test("keeps the channel's full name, trimmed JavaScript-style", () => {
+    expect(
+      buildContactProfileUpdate({
+        sourceId: "psid-1",
+        firstName: "Tuan",
+        lastName: "Anh",
+        displayName: "\u00A0Anh Tran Tuan\u3000",
+      }),
+    ).toEqual({
+      firstName: "Tuan",
+      lastName: "Anh",
+      displayName: "Anh Tran Tuan",
+    })
+  })
+
+  test("a blank full name is dropped like a missing one", () => {
+    expect(
+      buildContactProfileUpdate({
+        sourceId: "psid-1",
+        firstName: "Jane",
+        displayName: "\u00A0 ",
+      }),
+    ).toEqual({ firstName: "Jane" })
+  })
+
   test("invalid gender string is dropped", () => {
     const update = buildContactProfileUpdate({
       sourceId: "psid-1",
@@ -239,7 +261,7 @@ describe("buildContactProfileUpdate", () => {
     expect(update.gender).toBeUndefined()
   })
 
-  test("never emits fullName (generated column)", () => {
+  test("never emits fullName (computed by the Contact triggers)", () => {
     const update = buildContactProfileUpdate({
       sourceId: "psid-1",
       firstName: "Jane",
@@ -249,6 +271,7 @@ describe("buildContactProfileUpdate", () => {
     const allowedKeys = [
       "firstName",
       "lastName",
+      "displayName",
       "avatar",
       "locale",
       "timezone",
@@ -392,6 +415,7 @@ describe("contactProfileRefreshService.refresh", () => {
     findByIdOrFailMock.mockResolvedValueOnce({
       firstName: "Jane",
       lastName: null,
+      fullName: "Jane",
       gender: "female",
     })
     const fetchProfile = vi.fn()
@@ -942,6 +966,7 @@ describe("contactProfileRefreshService.refresh — ContactInbox.language write",
     findByIdOrFailMock.mockResolvedValueOnce({
       firstName: "Jane",
       lastName: null,
+      fullName: "Jane",
       gender: "female",
     })
     const fetchProfile = vi.fn()
@@ -1201,6 +1226,8 @@ describe("contactProfileRefreshService.refresh: missing details of a named conta
   const named = {
     firstName: "Jane",
     lastName: null,
+    fullName: "Jane",
+    displayName: null,
     gender: null,
     locale: null,
     timezone: null,
@@ -1297,5 +1324,453 @@ describe("contactProfileRefreshService.refresh: missing details of a named conta
     expect(warnMock).toHaveBeenCalledTimes(1)
     expect(logProviderErrorForChannelMock).not.toHaveBeenCalled()
     expect(setNumberMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("contactProfileRefreshService.refresh: guessed names corrected by the lookup that already runs", () => {
+  // A coexist import cut "Anh Tran Tuan" at the first space; the channel's own
+  // parts differ.
+  const guessed = {
+    firstName: "Anh",
+    lastName: "Tran Tuan",
+    displayName: "Anh Tran Tuan",
+    fullName: "Anh Tran Tuan",
+    gender: null,
+    locale: null,
+    timezone: null,
+  }
+  const channel = {
+    sourceId: "psid-1",
+    firstName: "Tuan",
+    lastName: "Anh",
+    displayName: "Anh Tran Tuan",
+    gender: "female",
+  }
+  const corrected = { id: "contact-1", firstName: "Tuan", lastName: "Anh" }
+
+  beforeEach(() => {
+    findByIdOrFailMock.mockResolvedValue(guessed)
+    fillEmptyProfileDetailsMock.mockResolvedValue({
+      ...corrected,
+      gender: "female",
+    })
+    updateProfileUnlessNamesEditedMock.mockResolvedValue(corrected)
+  })
+
+  test("writes only the names, guessedOnly, from the one lookup that fills the details", async () => {
+    const fetchProfile = vi.fn(async () => channel)
+
+    const result = await contactProfileRefreshService.refresh(
+      refreshInput({ fetchProfile }) as never,
+    )
+
+    expect(fetchProfile).toHaveBeenCalledTimes(1)
+    expect(fetchProfile).toHaveBeenCalledWith({ includeAvatar: false })
+    expect(updateProfileUnlessNamesEditedMock).toHaveBeenCalledWith(
+      { workspaceId: "ws-1", id: "contact-1" },
+      {
+        update: {
+          firstName: "Tuan",
+          lastName: "Anh",
+          displayName: "Anh Tran Tuan",
+        },
+        mode: "guessedOnly",
+      },
+    )
+    expect(result).toMatchObject({ status: "updated" })
+    expect(fillEmptyProfileDetailsMock).toHaveBeenCalledTimes(1)
+  })
+
+  test("still reports the corrected contact when the channel gave no details", async () => {
+    await expect(
+      contactProfileRefreshService.refresh(
+        refreshInput({
+          fetchProfile: async () => ({ ...channel, gender: undefined }),
+        }) as never,
+      ),
+    ).resolves.toEqual({ status: "updated", contact: corrected })
+    expect(fillEmptyProfileDetailsMock).not.toHaveBeenCalled()
+  })
+
+  test("a contact whose parts are not a guess is not written", async () => {
+    findByIdOrFailMock.mockResolvedValue({
+      ...guessed,
+      firstName: "Tuan",
+      lastName: "Anh",
+    })
+
+    await contactProfileRefreshService.refresh(
+      refreshInput({
+        fetchProfile: async () => channel,
+      }) as never,
+    )
+
+    expect(updateProfileUnlessNamesEditedMock).not.toHaveBeenCalled()
+  })
+
+  test("a lost race (the guard no longer matches) leaves the details fill to go on", async () => {
+    updateProfileUnlessNamesEditedMock.mockResolvedValue(undefined)
+
+    await expect(
+      contactProfileRefreshService.refresh(
+        refreshInput({
+          fetchProfile: async () => channel,
+        }) as never,
+      ),
+    ).resolves.toMatchObject({ status: "updated" })
+    expect(fillEmptyProfileDetailsMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("contactProfileRefreshService.refresh: explicit refresh", () => {
+  const named = {
+    firstName: "Tuan",
+    lastName: "Anh",
+    displayName: null,
+    fullName: "Tuan Anh",
+    avatar: "public/space/ws-1/avatars/old",
+    gender: "female",
+    locale: "vi_VN",
+    timezone: null,
+  }
+  const channel = {
+    sourceId: "psid-1",
+    firstName: "Tuan",
+    lastName: "Anh",
+    displayName: "Anh Tran Tuan",
+    avatar: "public/space/ws-1/avatars/new",
+    gender: "male",
+    locale: "en_US",
+    timezone: "+07:00",
+  }
+  const written = {
+    id: "contact-1",
+    fullName: "Anh Tran Tuan",
+    avatar: "public/space/ws-1/avatars/new",
+  }
+
+  const refreshExplicitly = (
+    fetchProfile: () => Promise<unknown>,
+    overrides: Record<string, unknown> = {},
+  ) =>
+    contactProfileRefreshService.refresh(
+      refreshInput({ fetchProfile, mode: "explicit", ...overrides }) as never,
+    )
+
+  beforeEach(() => {
+    findByIdOrFailMock.mockResolvedValue(named)
+    findByIdMock.mockResolvedValue(named)
+    updateProfileUnlessNamesEditedMock.mockResolvedValue(written)
+  })
+
+  test("looks a named, complete contact up and writes through the guarded write", async () => {
+    const fetchProfile = vi.fn(async () => channel)
+
+    await expect(refreshExplicitly(fetchProfile)).resolves.toEqual({
+      status: "updated",
+      contact: written,
+      language: "vi",
+    })
+
+    // The picture is wanted, so the lookup is not the avatar-less one.
+    expect(fetchProfile).toHaveBeenCalledWith()
+    expect(updateProfileUnlessNamesEditedMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "contact-1" }),
+      {
+        update: expect.objectContaining({
+          firstName: "Tuan",
+          lastName: "Anh",
+          displayName: "Anh Tran Tuan",
+        }),
+        mode: "notEdited",
+        // `seen` was read before the lookup: the write replaces the picture
+        // only while it is still the stored one.
+        avatar: {
+          value: "public/space/ws-1/avatars/new",
+          seen: "public/space/ws-1/avatars/old",
+        },
+      },
+    )
+    expect(updateIfProfileNameEmptyMock).not.toHaveBeenCalled()
+  })
+
+  test("a successful lookup starts the cooldown, so a repeated call does not call the channel again", async () => {
+    await refreshExplicitly(async () => channel)
+
+    expect(setNumberMock).toHaveBeenCalledTimes(1)
+    expect(setNumberMock).toHaveBeenCalledWith(
+      "contact-profile-refresh:cooldown:inbox-1",
+      expect.any(Number),
+      300,
+    )
+  })
+
+  test("a write that matched nothing starts no cooldown", async () => {
+    updateProfileUnlessNamesEditedMock.mockResolvedValue(undefined)
+
+    await refreshExplicitly(async () => channel)
+
+    expect(setNumberMock).not.toHaveBeenCalled()
+  })
+
+  test("deletes the avatar object it superseded", async () => {
+    await refreshExplicitly(async () => channel)
+
+    expect(deleteObjectMock).toHaveBeenCalledWith(
+      "public/space/ws-1/avatars/old",
+    )
+  })
+
+  test("keeps the stored avatar object when the profile carries no picture", async () => {
+    const { avatar: _omitted, ...withoutAvatar } = channel
+    updateProfileUnlessNamesEditedMock.mockResolvedValue({
+      ...written,
+      avatar: "public/space/ws-1/avatars/old",
+    })
+
+    await refreshExplicitly(async () => withoutAvatar)
+
+    expect(deleteObjectMock).not.toHaveBeenCalled()
+  })
+
+  test("keeps a picture a member uploaded and discards the one just fetched", async () => {
+    const handSet = "public/space/ws-1/contacts/contact-1/avatar/abc"
+    findByIdOrFailMock.mockResolvedValue({ ...named, avatar: handSet })
+
+    await refreshExplicitly(async () => channel)
+
+    const [, { avatar }] = updateProfileUnlessNamesEditedMock.mock.calls[0]
+    expect(avatar).toBeUndefined()
+    expect(deleteObjectMock).toHaveBeenCalledTimes(1)
+    expect(deleteObjectMock).toHaveBeenCalledWith(
+      "public/space/ws-1/avatars/new",
+    )
+  })
+
+  test("a picture stored while the lookup ran is kept, and the one just fetched is discarded", async () => {
+    updateProfileUnlessNamesEditedMock.mockResolvedValue({
+      ...written,
+      avatar: "public/space/ws-1/avatars/concurrent",
+    })
+
+    await expect(refreshExplicitly(async () => channel)).resolves.toMatchObject(
+      { status: "updated" },
+    )
+
+    expect(deleteObjectMock).toHaveBeenCalledTimes(1)
+    expect(deleteObjectMock).toHaveBeenCalledWith(
+      "public/space/ws-1/avatars/new",
+    )
+  })
+
+  test("discards the fetched avatar when the write does not land", async () => {
+    updateProfileUnlessNamesEditedMock.mockResolvedValue(undefined)
+
+    await expect(refreshExplicitly(async () => channel)).resolves.toEqual({
+      status: "skipped",
+      reason: "profileComplete",
+    })
+    expect(deleteObjectMock).toHaveBeenCalledWith(
+      "public/space/ws-1/avatars/new",
+    )
+    expect(deleteObjectMock).not.toHaveBeenCalledWith(
+      "public/space/ws-1/avatars/old",
+    )
+  })
+
+  test("a write error is recorded, starts the cooldown and discards the fetched avatar", async () => {
+    updateProfileUnlessNamesEditedMock.mockRejectedValue(new Error("db down"))
+
+    await expect(refreshExplicitly(async () => channel)).resolves.toEqual({
+      status: "failed",
+    })
+    expect(logProviderErrorForChannelMock).toHaveBeenCalledTimes(1)
+    expect(setNumberMock).toHaveBeenCalledTimes(1)
+    expect(deleteObjectMock).toHaveBeenCalledWith(
+      "public/space/ws-1/avatars/new",
+    )
+  })
+
+  test("a failed lookup is recorded in the Error Log and starts the cooldown", async () => {
+    await expect(
+      refreshExplicitly(() => Promise.reject(new Error("graph down"))),
+    ).resolves.toEqual({ status: "failed" })
+
+    expect(logProviderErrorForChannelMock).toHaveBeenCalledTimes(1)
+    expect(setNumberMock).toHaveBeenCalledTimes(1)
+    expect(updateProfileUnlessNamesEditedMock).not.toHaveBeenCalled()
+  })
+
+  test("the cooldown after a failure still applies", async () => {
+    existsMock.mockResolvedValue(true)
+    const fetchProfile = vi.fn()
+
+    await expect(refreshExplicitly(fetchProfile)).resolves.toEqual({
+      status: "skipped",
+      reason: "coolingDown",
+    })
+    expect(fetchProfile).not.toHaveBeenCalled()
+  })
+
+  test("a channel without an on-demand profile API is skipped before any read", async () => {
+    const fetchProfile = vi.fn()
+
+    await expect(
+      refreshExplicitly(fetchProfile, {
+        contactInbox: { ...CONTACT_INBOX, channel: "whatsapp" },
+      }),
+    ).resolves.toEqual({ status: "skipped", reason: "channelNotCapable" })
+    expect(fetchProfile).not.toHaveBeenCalled()
+    expect(findByIdOrFailMock).not.toHaveBeenCalled()
+  })
+
+  test("a profile with no usable name writes nothing, discards the avatar and starts the cooldown", async () => {
+    await expect(
+      refreshExplicitly(async () => ({
+        sourceId: "psid-1",
+        avatar: "public/space/ws-1/avatars/new",
+      })),
+    ).resolves.toEqual({ status: "unavailable" })
+
+    expect(updateProfileUnlessNamesEditedMock).not.toHaveBeenCalled()
+    expect(deleteObjectMock).toHaveBeenCalledWith(
+      "public/space/ws-1/avatars/new",
+    )
+    expect(setNumberMock).toHaveBeenCalledTimes(1)
+  })
+
+  test("an automatic refresh of the same named contact still stops at profileComplete", async () => {
+    findByIdOrFailMock.mockResolvedValue({ ...named, timezone: "+07:00" })
+    const fetchProfile = vi.fn()
+
+    await expect(
+      contactProfileRefreshService.refresh(
+        refreshInput({ fetchProfile }) as never,
+      ),
+    ).resolves.toEqual({ status: "skipped", reason: "profileComplete" })
+    expect(fetchProfile).not.toHaveBeenCalled()
+  })
+})
+
+describe("hasGuessedNames", () => {
+  const stored = {
+    firstName: "Anh",
+    lastName: "Tran Tuan",
+    displayName: "Anh Tran Tuan",
+  }
+  const channel = {
+    firstName: "Tuan",
+    lastName: "Anh",
+    displayName: "Anh Tran Tuan",
+  }
+
+  test("a stored split that joins back into the full name, against other channel parts → true", () => {
+    expect(hasGuessedNames(stored, channel)).toBe(true)
+  })
+
+  test.each([
+    ["the channel gives the same parts", { ...channel, ...stored }],
+    ["the channel's full name differs", { ...channel, displayName: "Other" }],
+    ["the channel has no full name", { firstName: "Tuan", lastName: "Anh" }],
+  ])("%s → false", (_label, names) => {
+    expect(hasGuessedNames(stored, names)).toBe(false)
+  })
+
+  test("a stored split that does not join back into the full name is not a guess", () => {
+    expect(hasGuessedNames({ ...stored, firstName: "Bob" }, channel)).toBe(
+      false,
+    )
+  })
+
+  test("a contact without a full name is never a guess", () => {
+    expect(hasGuessedNames({ ...stored, displayName: null }, channel)).toBe(
+      false,
+    )
+  })
+
+  test("a channel that gives only one part is compared and written as a pair, so it is a guess", () => {
+    expect(
+      hasGuessedNames(stored, {
+        firstName: "Tuan",
+        displayName: "Anh Tran Tuan",
+      }),
+    ).toBe(true)
+  })
+
+  test("a channel that gives only a full name has no parts to correct with", () => {
+    expect(hasGuessedNames(stored, { displayName: "Anh Tran Tuan" })).toBe(
+      false,
+    )
+  })
+
+  test("a one-word name joins back into itself", () => {
+    expect(
+      hasGuessedNames(
+        { firstName: "Tuan", lastName: null, displayName: "Tuan" },
+        { firstName: "Tu", lastName: "An", displayName: "Tuan" },
+      ),
+    ).toBe(true)
+  })
+})
+
+describe("isHandSetAvatar", () => {
+  test.each([
+    ["an uploaded contact avatar", "public/space/1/contacts/2/avatar/3", true],
+    ["a channel avatar object", "public/space/1/avatars/3", false],
+    ["a channel URL", "https://cdn.example/contacts/2/avatar/3", false],
+    ["no avatar", null, false],
+  ])("%s → %s", (_label, avatar, expected) => {
+    expect(isHandSetAvatar(avatar)).toBe(expected)
+  })
+})
+
+describe("newestOnDemandInboxes", () => {
+  test("keeps only on-demand-capable inboxes, most recent message first", () => {
+    const inboxes = [
+      { id: "wa", channel: "whatsapp", lastMessageAt: "2026-12-03" },
+      { id: "old", channel: "messenger", lastMessageAt: "2026-12-01" },
+      {
+        id: "new",
+        channel: "instagram",
+        lastMessageAt: new Date("2026-12-02"),
+      },
+      { id: "never", channel: "messenger", lastMessageAt: null },
+    ]
+
+    expect(newestOnDemandInboxes(inboxes).map(({ id }) => id)).toEqual([
+      "new",
+      "old",
+      "never",
+    ])
+  })
+
+  test("leaves out a disconnected inbox, even the newest, and keeps one without inbox data", () => {
+    const inboxes = [
+      {
+        id: "lost",
+        channel: "messenger",
+        lastMessageAt: "2026-12-03",
+        inbox: { status: "disconnected" },
+      },
+      {
+        id: "live",
+        channel: "messenger",
+        lastMessageAt: "2026-12-01",
+        inbox: { status: "connected" },
+      },
+      { id: "unknown", channel: "instagram", lastMessageAt: "2026-11-01" },
+    ]
+
+    expect(newestOnDemandInboxes(inboxes).map(({ id }) => id)).toEqual([
+      "live",
+      "unknown",
+    ])
+    expect(newestOnDemandInboxes([inboxes[0]])).toEqual([])
+  })
+
+  test("is empty when the contact has no capable inbox", () => {
+    expect(
+      newestOnDemandInboxes([{ channel: "sms", lastMessageAt: null }]),
+    ).toEqual([])
   })
 })

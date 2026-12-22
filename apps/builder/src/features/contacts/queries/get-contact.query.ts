@@ -5,6 +5,7 @@ import { readContactInboxProfiles } from "../lib/contact-inbox-profiles"
 import type { ContactPermissionScope } from "../permissions"
 import { maskContactEmailAndPhone } from "../permissions"
 import type { GetContactRequest, GetContactResponse } from "../schema/query"
+import { withoutInternalName } from "../schema/resource"
 import { resolveContactAvatars } from "./resolve-contact-avatars"
 
 type GetContactOptions = {
@@ -45,8 +46,9 @@ export async function getContact(
     contactCustomFields,
     contactInboxes: _contactInboxes,
     conversation: _conversation,
-    ...contactFields
+    ...contactWithName
   } = contactWithResolvedAvatar
+  const contactFields = withoutInternalName(contactWithName)
   const visibleContactFields = scope.canViewEmailAndPhone
     ? contactFields
     : maskContactEmailAndPhone(contactFields)
