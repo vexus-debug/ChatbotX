@@ -127,7 +127,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     if (granularity === "day" && shouldUseMonthlyGranularity(props)) {
       const result = await db.execute<Record<string, unknown>>(sql`
         SELECT
-          date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+          date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
           "result",
           "responseType",
           "aiProvider",
@@ -153,7 +153,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       const query = shouldUseCagg(props)
         ? sql`
             SELECT
-              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
               "result",
               "responseType",
               "aiProvider",
@@ -168,7 +168,7 @@ export class BotMessageStatsRepository extends BaseRepository {
           `
         : sql`
             SELECT
-              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
               "result",
               "responseType",
               "aiProvider",
@@ -242,7 +242,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       const query = shouldUseCagg(props)
         ? sql`
             SELECT
-              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
               "hasResponse",
               "responseType",
               SUM(count)::int AS count
@@ -256,7 +256,7 @@ export class BotMessageStatsRepository extends BaseRepository {
           `
         : sql`
             SELECT
-              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
               "hasResponse",
               "responseType",
               COUNT(*)::int AS count
@@ -365,7 +365,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       const query = shouldUseCagg(props)
         ? sql`
             SELECT
-              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
               "responseType",
               "result",
               "aiProvider",
@@ -380,7 +380,7 @@ export class BotMessageStatsRepository extends BaseRepository {
           `
         : sql`
             SELECT
-              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
               "responseType",
               "result",
               "aiProvider",
