@@ -100,3 +100,27 @@ export const toWhatsappWebIncomingMessage = (
     media,
   }
 }
+
+
+export type WhatsappWebMessageStatus = {
+  messageId: string
+  recipientJid: string
+  status: "delivered" | "read" | "failed"
+}
+
+/** Maps Baileys outgoing-message receipt updates to the CRM status contract. */
+export const toWhatsappWebMessageStatus = (input: {
+  key?: { id?: string | null; remoteJid?: string | null; fromMe?: boolean | null }
+  update?: { status?: number | null }
+}): WhatsappWebMessageStatus | null => {
+  if (input.key?.fromMe !== true) return null
+  const messageId = nonEmpty(input.key.id)
+  const recipientJid = nonEmpty(input.key.remoteJid)
+  if (!messageId || !recipientJid || recipientJid.endsWith("@g.us")) return null
+  // Baileys WAMessageStatus: ERROR=0, DELIVERY_ACK=3, READ=4, PLAYED=5.
+  const status = input.update?.status
+  if (status === 0) return { messageId, recipientJid, status: "failed" }
+  if (status === 3) return { messageId, recipientJid, status: "delivered" }
+  if (status === 4 || status === 5) return { messageId, recipientJid, status: "read" }
+  return null
+}
