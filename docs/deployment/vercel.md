@@ -14,13 +14,13 @@ Create a Vercel project connected to this repository with:
 - **Build command:** `pnpm --filter builder build`
 - **Output directory:** leave the Next.js default; do not set a custom output directory.
 
-The repository is a pnpm workspace. The Builder build script now supports both environments: it loads the repository-root `.env` for an existing local checkout, and uses the Vercel-provided environment when that file is absent. Vercel builds require `NEXT_PUBLIC_BUILDER_URL` to be configured.
+The repository is a pnpm workspace. The root package supports Node.js 24.x or 26.x; select Node.js 24.x in the Vercel project for the initial rollout. The Builder build script supports both environments: it loads the repository-root `.env` for an existing local checkout, and uses the Vercel-provided environment when that file is absent. Vercel builds require `NEXT_PUBLIC_BUILDER_URL` to be configured.
 
 Do not add GitHub Actions as a deployment dependency. Vercel's Git integration can build Preview deployments from branches and Production deployments from the configured production branch.
 
 ## Builder environment
 
-Configure values in Vercel Project Settings â Environment Variables. Use separate credentials and URLs for Preview and Production.
+Configure values in Vercel Project Settings Ã¢ÂÂ Environment Variables. Use separate credentials and URLs for Preview and Production.
 
 | Variable | Purpose |
 | --- | --- |
@@ -77,7 +77,7 @@ Do not attempt to run `worker all`, the realtime gateway, or the JavaScript exec
 - [ ] Builder can reach Redis and S3-compatible storage; public/private media access remains correct.
 - [ ] Queue-backed features work while Worker services remain continuously available on the container host.
 - [ ] Realtime connections and executor calls reach their private/persistent services.
-- [ ] Uploads at the supported maximum size succeed without Vercel 413 responses.
+- [ ] Standard uploads succeed without Vercel 413 responses.\n- [ ] Facebook audience import preserves its 20 MiB file limit through an authorized private-storage staging flow; verify object ownership, size/type, parsing, cleanup and expiry. (Known blocker on the current Hobby plan until implemented.)
 - [ ] Production and Preview use separate secrets and data resources.
 - [ ] No database migration or production deployment is run as part of this phase.
 
