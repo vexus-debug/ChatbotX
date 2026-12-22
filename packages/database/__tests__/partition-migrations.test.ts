@@ -17,6 +17,14 @@ const agentResponseSql = readFileSync(
   "utf8",
 )
 
+const conversionHistorySql = readFileSync(
+  join(
+    drizzleDir,
+    "20261203050120_conversion_history_and_enums/migration.sql",
+  ),
+  "utf8",
+)
+
 const contactOnBroadcastSql = readFileSync(
   join(
     drizzleDir,
@@ -129,6 +137,28 @@ describe("partition migrations", () => {
     expect(analyticsSql).toContain('"AnalyticsMessageEvent_occurredAt_retention_idx"')
     expect(agentResponseSql).toContain('"AnalyticsAgentResponseEvent_occurredAt_retention_idx"')
     expect(agentResponseSql).not.toMatch(/timescaledb|create_hypertable|add_retention_policy|add_compression_policy/i)
+  })
+
+  test("ConversionEvent uses native monthly partitions and preserves its history keys", () => {
+    expect(conversionHistorySql).toContain(
+      'CREATE TABLE "ConversionEvent" (',
+    )
+    expect(conversionHistorySql).toContain(
+      ') PARTITION BY RANGE ("occurredAt");',
+    )
+    expect(conversionHistorySql).toContain(
+      'CREATE TABLE "ConversionEvent_default" PARTITION OF "ConversionEvent" DEFAULT;',
+    )
+    expect(conversionHistorySql).toContain('FOR month_offset IN 0..3 LOOP')
+    expect(conversionHistorySql).toContain(
+      'PRIMARY KEY("occurredAt","id")',
+    )
+    expect(conversionHistorySql).toContain(
+      'REFERENCES "Workspace"("id") ON DELETE CASCADE',
+    )
+    expect(conversionHistorySql).not.toMatch(
+      /timescaledb|create_hypertable|add_compression_policy|add_retention_policy/i,
+    )
   })
 
   test("ContactOnBroadcast copy uses explicit columns and excludes generated isRead", () => {
