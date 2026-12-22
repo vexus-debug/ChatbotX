@@ -110,7 +110,14 @@ const config: IntegrationDefinition<WhatsappWebConfig, WhatsappWebChannelAuth> =
       }
       const workspaceId = String(ctx.integrationDetail?.workspaceId ?? "")
       if (!workspaceId) throw new ChannelError("WhatsApp Web workspace context is missing", ChannelErrorCategory.PERMISSION_DENIED)
-      const requestId = `flow-${data.flowId}-${data.flowVersionId ?? "current"}-${data.contact.id}-${data.step.id}`
+      // Sequence dispatches have a stable, per-dispatch identifier. Include it
+      // so a later legitimate execution of the same flow step is not blocked
+      // by an earlier execution's short-lived Redis idempotency claim.
+      const sequenceDispatchId =
+        data.metadata?.type === "sequenceSchedule" ? data.metadata.dispatchId : null
+      const requestId = sequenceDispatchId
+        ? `flow-${data.flowId}-${data.flowVersionId ?? "current"}-${data.contact.id}-${data.step.id}-${sequenceDispatchId}`
+        : `flow-${data.flowId}-${data.flowVersionId ?? "current"}-${data.contact.id}-${data.step.id}`
       const result = await sendText({
         ctx,
         workspaceId,
