@@ -62,6 +62,17 @@ class IntegrationWhatsappWebService extends BaseService {
     )).orderBy(integrationWhatsappWebModel.id).limit(input.limit)
   }
 
+  /** Resolve a WhatsApp Web inbox without exposing its encrypted session blob to channel routing. */
+  async findByInboxId(input: { inboxId: string }): Promise<Pick<IntegrationWhatsappWebModel, "id" | "workspaceId" | "inboxId" | "accountJid"> | null> {
+    const [row] = await db.select({
+      id: integrationWhatsappWebModel.id,
+      workspaceId: integrationWhatsappWebModel.workspaceId,
+      inboxId: integrationWhatsappWebModel.inboxId,
+      accountJid: integrationWhatsappWebModel.accountJid,
+    }).from(integrationWhatsappWebModel).where(eq(integrationWhatsappWebModel.inboxId, input.inboxId)).limit(1)
+    return row ?? null
+  }
+
   /** A logged-out Baileys session must leave the active set until the user scans a new QR code. */
   async markLoggedOut(input: { id: string; workspaceId: string; ownerId: string }): Promise<void> {
     const [row] = await db.select({ connectionId: connectionModel.id })
