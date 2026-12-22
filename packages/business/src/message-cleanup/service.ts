@@ -43,10 +43,11 @@ const CONVERSATION_DELETE_BATCH_SIZE = 100
 /**
  * Tracks Message/Attachment rows orphaned by contact deletes.
  *
- * Message/Attachment are compressed TimescaleDB hypertables with no FKs, so a
- * contact delete leaves their rows behind and records one tombstone per
- * deleted contact-inbox here. The actual purge (`processPending`) is
- * implemented but intentionally not wired to any queue or cron yet.
+ * Message/Attachment are high-volume partitioned PostgreSQL tables. A contact
+ * delete records one tombstone per deleted contact-inbox so historical rows
+ * and attachment objects can be purged in bounded, retryable batches. The
+ * actual purge (`processPending`) is implemented but intentionally not wired
+ * to any queue or cron yet.
  */
 class MessageCleanupService extends BaseService {
   /**
