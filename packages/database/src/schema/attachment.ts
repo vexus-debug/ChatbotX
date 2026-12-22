@@ -26,16 +26,14 @@ export const attachmentModel = pgTable(
       .$defaultFn(() => createId()),
     createdAt: timestamp(timestampConfig).defaultNow().notNull(),
     updatedAt: timestamp(timestampConfig).defaultNow().notNull(),
-    // No FKs to Workspace/Conversation — Attachment is a compressed TimescaleDB
-    // hypertable, and cascade DML into compressed chunks fails with "tuple
-    // decompression limit exceeded". Orphaned rows from contact deletes are
-    // tracked in MessageCleanup; matches the shard schema (see
-    // src/sharding/scripts/init-message-shard.sql).
+    // Attachment is range-partitioned by createdAt. Its cleanup follows the
+    // MessageCleanup lifecycle; messageCreatedAt is retained as the second
+    // component of the parent Message key and for efficient parent lookups.
     workspaceId: bigintAsString().notNull(),
     conversationId: bigintAsString().notNull(),
     messageId: bigintAsString().notNull(),
-    // Partition key of the parent Message row — required for chunk-scoped lookups.
-    // No FK to Message because FK references to TimescaleDB hypertables are unsupported.
+    // Exact createdAt component of the composite Message key. The repository
+    // carries it through attachment writes and lookups to avoid ambiguous IDs.
     messageCreatedAt: timestamp(timestampConfig).notNull(),
     fileType: fileType().$type<FileType>().notNull(),
     sourceId: text(),
