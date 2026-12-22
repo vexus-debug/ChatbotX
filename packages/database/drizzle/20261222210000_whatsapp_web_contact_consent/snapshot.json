@@ -1,0 +1,115 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "283a504c-88d8-408c-bd84-fe52203f2de8",
+  "prevIds": [
+    "929b5541-245e-4c38-af33-a448a1c9ce91"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "Contact",
+        "whatsappWebOptIn"
+      ],
+      "writes": [
+        "s|col|public.Contact.whatsappWebOptIn",
+        "n|col|public.Contact.whatsappWebOptIn",
+        "e|col|public.Contact.whatsappWebOptIn"
+      ],
+      "reads": [
+        "n|tbl|public.Contact",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "Contact",
+        "whatsappWebOptInAt"
+      ],
+      "writes": [
+        "s|col|public.Contact.whatsappWebOptInAt",
+        "n|col|public.Contact.whatsappWebOptInAt",
+        "e|col|public.Contact.whatsappWebOptInAt"
+      ],
+      "reads": [
+        "n|tbl|public.Contact",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "Contact",
+        "whatsappWebOptInSource"
+      ],
+      "writes": [
+        "s|col|public.Contact.whatsappWebOptInSource",
+        "n|col|public.Contact.whatsappWebOptInSource",
+        "e|col|public.Contact.whatsappWebOptInSource"
+      ],
+      "reads": [
+        "n|tbl|public.Contact",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "Contact",
+        "name": "whatsappWebOptIn",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "Contact",
+        "name": "whatsappWebOptInAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "Contact",
+        "name": "whatsappWebOptInSource",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
