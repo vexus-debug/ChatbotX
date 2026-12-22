@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "daemons": {
+    "worker": {
+      "root": "../..",
+      "entrypoint": "apps/worker/docker/Dockerfile",
+      "instances": {
+        "dub1": 1
+      },
+      "resources": {
+        "requests": {
+          "memory": "1Gi"
+        }
+      },
+      "terminationGracePeriodSeconds": 300
+    }
+  }
+}
