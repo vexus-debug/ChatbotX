@@ -87,7 +87,7 @@ CREATE TABLE "ConversionEvent" (
 	CONSTRAINT "ConversionEvent_pkey" PRIMARY KEY("occurredAt","id")
 ) PARTITION BY RANGE ("occurredAt");--> statement-breakpoint
 CREATE TABLE "ConversionEvent_default" PARTITION OF "ConversionEvent" DEFAULT;--> statement-breakpoint
-DO $
+DO $$
 DECLARE
   month_start timestamp := date_trunc('month', now() AT TIME ZONE 'UTC');
   partition_name text;
