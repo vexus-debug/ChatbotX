@@ -253,7 +253,13 @@ function startLowWorker() {
   createQueueWorker(
     queueNames.enum.whatsappWebSend,
     async (job: Job<import("@chatbotx.io/worker-config").WhatsappWebSendJobData>) => {
-      return await sendWhatsappWebText(job.data.data)
+      const { workspaceId } = job.data.data
+      return await withBlockedOwnerGuard(workspaceId, async () =>
+        runJobWithAuditContext(
+          { workspaceId, source: "whatsapp-web-send" },
+          () => sendWhatsappWebText(job.data.data),
+        ),
+      )
     },
     { concurrency: 10 },
   )
