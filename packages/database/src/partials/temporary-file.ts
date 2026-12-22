@@ -3,7 +3,10 @@ import { z } from "zod"
 // Who a staged file is delivered to (see `TemporaryFile`). One value per
 // feature that stages files; a new feature adds a value and registers its
 // destination in the business layer (`TemporaryFileDestinations`).
-export const temporaryFilePurposes = z.enum(["metaBusinessAgentKnowledge"])
+export const temporaryFilePurposes = z.enum([
+  "metaBusinessAgentKnowledge",
+  "facebookMarketingMessageAudienceImport",
+])
 export type TemporaryFilePurpose = z.infer<typeof temporaryFilePurposes>
 
 // A file ChatbotX stages in object storage and then delivers to a destination.

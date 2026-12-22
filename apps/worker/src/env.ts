@@ -63,6 +63,9 @@ export const env = createEnv({
       .min(1000)
       .max(600_000)
       .optional(),
+    // Minimum spacing between WhatsApp Web sends for one linked account.
+    // This is a conservative pacing control, not a guarantee against provider enforcement.
+    WHATSAPP_WEB_MIN_SEND_INTERVAL_MS: z.coerce.number().int().min(250).max(60_000).default(1500),
     WEBHOOK_WORKER_CONCURRENCY: z.coerce
       .number()
       .int()

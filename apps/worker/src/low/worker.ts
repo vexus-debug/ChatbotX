@@ -37,7 +37,7 @@ import { deferOnLockContention } from "../lib/lock-contention-deferral"
 import { logger } from "../lib/logger"
 import { resolveWorkspaceId } from "../lib/resolve-workspace-id"
 import { runJobWithAuditContext } from "../lib/run-job-with-audit-context"
-import { runWorker } from "../lib/shutdown"
+import { onShutdown, runWorker } from "../lib/shutdown"
 import { processPostPublishJob } from "../post-publish/process-job"
 import { recheckPublishDestinationScopes } from "../publish-destination/recheck-scopes"
 import { processReconnectPublishFanOut } from "../publish-destination/reconnect-fan-out"
@@ -45,6 +45,8 @@ import { refreshPublishDestinationAvatar } from "../publish-destination/refresh-
 import { logDeliveryJobFailed } from "../temporary-file/errors"
 import { processTemporaryFileDeliveryJob } from "../temporary-file/process-job"
 import { runZaloPersonalQrLoginJob } from "../zalo-personal/qr-login"
+import { runWhatsappWebQrLoginJob, stopWhatsappWebSockets } from "../whatsapp-web/qr-login"
+import { sendWhatsappWebText, startWhatsappWebSessionSupervisor, stopWhatsappWebSessionSupervisor } from "../whatsapp-web/session-supervisor"
 import { startZaloPersonal } from "../zalo-personal/start"
 import "../post-publish/register-feed-fetcher"
 
@@ -158,6 +160,10 @@ async function processLowJob(
             await runZaloPersonalQrLoginJob(job, token, jobData.data)
             return
           }
+          case LowJobAction.whatsappWebQrLogin: {
+            await runWhatsappWebQrLoginJob(job, token, jobData.data)
+            return
+          }
           case LowJobAction.liveVideoStatusChange: {
             await runIntegrationJobWithWebhookContext(jobData, () =>
               recordLiveVideoStatusChange(jobData.data),
@@ -241,6 +247,23 @@ function startLowWorker() {
     },
   )
 
+  // WhatsApp Web outbound commands must run in the process that owns the
+  // persistent Baileys sockets. This dedicated hot queue is not rate-limited
+  // behind the general low-priority workload.
+  createQueueWorker(
+    queueNames.enum.whatsappWebSend,
+    async (job: Job<import("@chatbotx.io/worker-config").WhatsappWebSendJobData>) => {
+      const { workspaceId } = job.data.data
+      return await withBlockedOwnerGuard(workspaceId, async () =>
+        runJobWithAuditContext(
+          { workspaceId, source: "whatsapp-web-send" },
+          () => sendWhatsappWebText(job.data.data),
+        ),
+      )
+    },
+    { concurrency: 10 },
+  )
+
   // Rate-limited provider enrichment (contact relationship snapshots). Its own
   // queue + limiter so the provider rate limit never throttles the shared
   // `low` jobs above; it runs here, off the latency-sensitive integration
@@ -321,6 +344,8 @@ function startLowWorker() {
   // `low` jobs (above). Light I/O that needs an event loop no heavy job blocks,
   // which this process gives; sized by ZALO_PERSONAL_* (docs/zalo-personal.md).
   startZaloPersonal()
+  startWhatsappWebSessionSupervisor()
+  onShutdown("whatsapp-web-session-supervisor", stopWhatsappWebSessionSupervisor)
 
   // Knowledge files uploaded to Meta's agent: each streams up to 100 MB for up
   // to 10 minutes, so it has its own queue (it never takes a slot of the
@@ -343,3 +368,4 @@ function startLowWorker() {
 }
 
 runWorker("low", startLowWorker)
+onShutdown("whatsapp-web-sockets", stopWhatsappWebSockets)

@@ -47,6 +47,10 @@ export const contactModel = pgTable(
     emailVerified: boolean().default(false).notNull(),
     emailOptIn: boolean().default(true).notNull(),
     smsOptIn: boolean().default(false).notNull(),
+    // WhatsApp Web consent is deliberately separate from SMS and Meta WhatsApp consent.
+    whatsappWebOptIn: boolean().default(false).notNull(),
+    whatsappWebOptInAt: timestamp(timestampConfig),
+    whatsappWebOptInSource: text(),
     firstName: text(),
     lastName: text(),
     fullName: text().generatedAlwaysAs(

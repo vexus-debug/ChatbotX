@@ -147,6 +147,7 @@ import { integrationTiktokRelations } from "./integration-tiktok"
 import { integrationVoiceRelations } from "./integration-voice"
 import { integrationWebchatRelations } from "./integration-webchat"
 import { integrationWhatsappRelations } from "./integration-whatsapp"
+import { integrationWhatsappWebRelations } from "./integration-whatsapp-web"
 import { integrationZaloRelations } from "./integration-zalo"
 import { integrationZaloPersonalRelations } from "./integration-zalo-personal"
 import { leaderboardRelations } from "./leaderboard"
@@ -374,6 +375,7 @@ export const relations = {
   ...whatsappFlowRelations,
   ...whatsappBusinessAccountRelations,
   ...integrationWhatsappRelations,
+  ...integrationWhatsappWebRelations,
   ...whatsappMessageTemplateRelations,
   ...workspaceMemberRelations,
   ...contactNoteRelations,

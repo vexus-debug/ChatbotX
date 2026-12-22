@@ -33,6 +33,10 @@ export const inboxRelations = defineRelationsPart(schema, (r) => ({
       from: r.inboxModel.id,
       to: r.integrationWhatsappModel.inboxId,
     }),
+    integrationWhatsappWeb: r.one.integrationWhatsappWebModel({
+      from: r.inboxModel.id,
+      to: r.integrationWhatsappWebModel.inboxId,
+    }),
     integrationTelegram: r.one.integrationTelegramModel({
       from: r.inboxModel.id,
       to: r.integrationTelegramModel.inboxId,

@@ -69,4 +69,6 @@ catalog:
   # Unofficial Zalo Web client (personal accounts). Pinned: Zalo can change its
   # private protocol at any time, so upgrades are reviewed by hand.
   zca-js: 2.2.0
+  # WhatsApp Web protocol adapter; pinned to a reviewed stable release.
+  "@whiskeysockets/baileys": 7.2.4
   zod: "^4.3.6"

@@ -1,0 +1,131 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "929b5541-245e-4c38-af33-a448a1c9ce91",
+  "prevIds": [
+    "a39383a9-060b-4bc7-8388-459e4316b376"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "IntegrationWhatsappWeb"
+      ],
+      "writes": [
+        "s|tbl|public.IntegrationWhatsappWeb",
+        "n|tbl|public.IntegrationWhatsappWeb",
+        "e|tbl|public.IntegrationWhatsappWeb",
+        "n|rel|public.IntegrationWhatsappWeb",
+        "n|type|public.IntegrationWhatsappWeb",
+        "n|rel|public.IntegrationWhatsappWeb_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "IntegrationWhatsappWeb",
+        "IntegrationWhatsappWeb_workspaceId_idx"
+      ],
+      "writes": [
+        "s|idx|public.IntegrationWhatsappWeb_workspaceId_idx",
+        "n|idx|public.IntegrationWhatsappWeb_workspaceId_idx",
+        "e|idx|public.IntegrationWhatsappWeb_workspaceId_idx",
+        "n|rel|public.IntegrationWhatsappWeb_workspaceId_idx"
+      ],
+      "reads": [
+        "n|tbl|public.IntegrationWhatsappWeb",
+        "n|sch|public",
+        "n|col|public.IntegrationWhatsappWeb.workspaceId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "IntegrationWhatsappWeb",
+        "IntegrationWhatsappWeb_inboxId_key"
+      ],
+      "writes": [
+        "s|idx|public.IntegrationWhatsappWeb_inboxId_key",
+        "n|idx|public.IntegrationWhatsappWeb_inboxId_key",
+        "e|idx|public.IntegrationWhatsappWeb_inboxId_key",
+        "n|rel|public.IntegrationWhatsappWeb_inboxId_key"
+      ],
+      "reads": [
+        "n|tbl|public.IntegrationWhatsappWeb",
+        "n|sch|public",
+        "n|col|public.IntegrationWhatsappWeb.inboxId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "IntegrationWhatsappWeb",
+        "IntegrationWhatsappWeb_accountJid_key"
+      ],
+      "writes": [
+        "s|idx|public.IntegrationWhatsappWeb_accountJid_key",
+        "n|idx|public.IntegrationWhatsappWeb_accountJid_key",
+        "e|idx|public.IntegrationWhatsappWeb_accountJid_key",
+        "n|rel|public.IntegrationWhatsappWeb_accountJid_key"
+      ],
+      "reads": [
+        "n|tbl|public.IntegrationWhatsappWeb",
+        "n|sch|public",
+        "n|col|public.IntegrationWhatsappWeb.accountJid"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "IntegrationWhatsappWeb"
+      ],
+      "writes": [
+        "s|fk|public.IntegrationWhatsappWeb.IntegrationWhatsappWeb_workspaceId_Workspace_id_fkey",
+        "n|fk|public.IntegrationWhatsappWeb.IntegrationWhatsappWeb_workspaceId_Workspace_id_fkey",
+        "e|fk|public.IntegrationWhatsappWeb.IntegrationWhatsappWeb_workspaceId_Workspace_id_fkey",
+        "n|con|public.IntegrationWhatsappWeb.IntegrationWhatsappWeb_workspaceId_Workspace_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.IntegrationWhatsappWeb",
+        "n|tbl|public.Workspace",
+        "n|col|public.IntegrationWhatsappWeb.workspaceId",
+        "n|col|public.Workspace.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "IntegrationWhatsappWeb"
+      ],
+      "writes": [
+        "s|fk|public.IntegrationWhatsappWeb.IntegrationWhatsappWeb_inboxId_Inbox_id_fkey",
+        "n|fk|public.IntegrationWhatsappWeb.IntegrationWhatsappWeb_inboxId_Inbox_id_fkey",
+        "e|fk|public.IntegrationWhatsappWeb.IntegrationWhatsappWeb_inboxId_Inbox_id_fkey",
+        "n|con|public.IntegrationWhatsappWeb.IntegrationWhatsappWeb_inboxId_Inbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.IntegrationWhatsappWeb",
+        "n|tbl|public.Inbox",
+        "n|col|public.IntegrationWhatsappWeb.inboxId",
+        "n|col|public.Inbox.id"
+      ]
+    }
+  ],
+  "deltas": []
+}

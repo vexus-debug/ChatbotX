@@ -40,6 +40,8 @@ export const queueGroupByName: Record<QueueName, QueueGroup> = {
   notification: "hot",
   callTranscription: "hot",
   whatsappVoipSignaling: "hot",
+  // Synchronous request/reply to the process owning a persistent WhatsApp socket.
+  whatsappWebSend: "hot",
   low: "hot",
   // Rate-limited background enrichment; must not compete with chat/integration.
   profileSnapshot: "bulk",

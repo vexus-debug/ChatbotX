@@ -138,6 +138,8 @@ export type IntegrationOutlookCalendarModel =
   typeof schema.integrationOutlookCalendarModel.$inferSelect
 export type IntegrationWhatsappModel =
   typeof schema.integrationWhatsappModel.$inferSelect
+export type IntegrationWhatsappWebModel =
+  typeof schema.integrationWhatsappWebModel.$inferSelect
 export type WhatsappBusinessAccountModel =
   typeof schema.whatsappBusinessAccountModel.$inferSelect
 export type IntegrationZaloModel =

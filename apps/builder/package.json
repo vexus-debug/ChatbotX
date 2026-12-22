@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "dotenv -v SKIP_ENV_CHECK=true -e ../../.env -- next build",
+    "build": "node scripts/build.mjs",
     "check-types": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit ${CHECK_TYPES_SKIP_TESTS:+-p tsconfig.check.json}",
     "dev": "dotenv -e .env -e ../../.env -- next dev -p 3123 | pino-pretty",
     "https": "dotenv -e .env -e ../../.env -- next dev -p 3123 --experimental-https",

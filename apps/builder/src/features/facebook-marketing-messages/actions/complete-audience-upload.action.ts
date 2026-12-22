@@ -3,25 +3,22 @@
 import type { WorkspaceModel } from "@chatbotx.io/database/types"
 import { workspaceIdrequestParams } from "@/features/common/schema"
 import { workspaceActionClient } from "@/lib/safe-action"
-import { uploadMoreAudience } from "../lib/audience-operations"
-import {
-  type UploadMoreAudienceInput,
-  uploadMoreAudienceSchema,
-} from "../schema/audience"
+import { completeAudienceUpload } from "../lib/audience-operations"
+import { completeAudienceUploadSchema } from "../schema/audience"
 
-export const uploadMoreAudienceAction = workspaceActionClient
+export const completeAudienceUploadAction = workspaceActionClient
   .bindArgsSchemas(workspaceIdrequestParams)
-  .inputSchema(uploadMoreAudienceSchema)
+  .inputSchema(completeAudienceUploadSchema)
   .action(
     async ({
       ctx,
       parsedInput,
     }: {
       ctx: { workspace: WorkspaceModel }
-      parsedInput: UploadMoreAudienceInput
+      parsedInput: { uploadId: string }
     }) =>
-      await uploadMoreAudience({
+      await completeAudienceUpload({
         workspace: ctx.workspace,
-        input: parsedInput,
+        uploadId: parsedInput.uploadId,
       }),
   )
