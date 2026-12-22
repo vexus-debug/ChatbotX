@@ -2,8 +2,8 @@ import { maintainMessageAttachmentPartitions } from "@chatbotx.io/database/repos
 import { logger } from "../../lib/logger"
 
 /**
- * Keeps Message and Attachment UTC month partitions ahead of writes and moves
- * any rows that accumulated in DEFAULT into their corresponding partitions.
+ * Keeps Message, Attachment and ConversionEvent UTC month partitions ahead of
+ * writes, heals rows accumulated in DEFAULT, and enforces conversion history retention.
  */
 export async function maintainMessagePartitions(): Promise<void> {
   try {
