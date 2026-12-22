@@ -21,8 +21,9 @@ import { useAction } from "next-safe-action/hooks"
 import { useEffect, useMemo, useState } from "react"
 import { type Resolver, useForm, useWatch } from "react-hook-form"
 import { orpc } from "@/lib/orpc/query"
-import { createAudienceAction } from "../../actions/create-audience.action"
-import { uploadMoreAudienceAction } from "../../actions/upload-more-audience.action"
+import { createAudienceUploadAction } from "../../actions/create-audience-upload.action"
+import { completeAudienceUploadAction } from "../../actions/complete-audience-upload.action"
+import { putFileWithProgress } from "@/lib/upload/put-file-with-progress"
 import {
   resolveUploadFeedback,
   type UploadOutcome,
@@ -234,6 +235,7 @@ export function StepUpload({
   const tAudiences = useTranslations("facebookMarketingMessages.audiences")
   const [serverError, setServerError] = useState<string | null>(null)
   const [tosBlocked, setTosBlocked] = useState(false)
+  const [isUploading, setIsUploading] = useState(false)
 
   const form = useForm<FormValues>({
     mode: "onChange",
@@ -255,9 +257,18 @@ export function StepUpload({
     },
   })
 
-  // One feedback path for both actions: a returned outcome is classified by
-  // the server; anything thrown is uncertain (see resolveUploadFeedback).
+  // Only upload metadata crosses the Vercel action boundary. File bytes go
+  // straight to the private S3 object store using the short-lived PUT URL.
+  const createUpload = useAction(
+    createAudienceUploadAction.bind(null, workspaceId),
+  )
+  const finalizeUpload = useAction(
+    completeAudienceUploadAction.bind(null, workspaceId),
+  )
+  const isPending =
+    isUploading || createUpload.isPending || finalizeUpload.isPending
   const mode = target ? "append" : "create"
+
   const handleResult = (
     outcome: UploadOutcome | undefined,
     thrownMessage?: string,
@@ -275,41 +286,61 @@ export function StepUpload({
     setServerError(feedback.message)
     onFailed({ message: feedback.message, lockUpload: feedback.lockUpload })
   }
-  const callbacks = {
-    onExecute: () => {
-      setServerError(null)
-      onPendingChange(true)
-    },
-    onSettled: () => onPendingChange(false),
-    onSuccess: ({ data }: { data?: UploadOutcome }) => handleResult(data),
-    onError: ({ error }: { error: { serverError?: string } }) =>
-      handleResult(undefined, error.serverError),
-  }
-  const create = useAction(
-    createAudienceAction.bind(null, workspaceId),
-    callbacks,
-  )
-  const append = useAction(
-    uploadMoreAudienceAction.bind(null, workspaceId),
-    callbacks,
-  )
-  const isPending = create.isPending || append.isPending
 
-  const onSubmit = form.handleSubmit((values) => {
-    // The resolver has already proven `file` is a File; the `File` itself (not
-    // a FileList or path) is what the server action receives.
+  const onSubmit = form.handleSubmit(async (values) => {
     const file = values.file as File
-    if (target) {
-      append.execute({ id: target.id, file })
-      return
+    setServerError(null)
+    setIsUploading(true)
+    onPendingChange(true)
+    let finalizationStarted = false
+    try {
+      const metadata = target
+        ? { mode: "append" as const, id: target.id }
+        : {
+            mode: "create" as const,
+            adAccountId: values.adAccountId,
+            pageId: values.pageId,
+            name: values.name,
+            description: values.description,
+          }
+      const staged = await createUpload.executeAsync({
+        ...metadata,
+        fileName: file.name,
+        sizeBytes: file.size,
+        mimeType: file.type,
+      })
+      if (!staged?.data) {
+        throw new Error(staged?.serverError ?? "Could not prepare the upload")
+      }
+      await putFileWithProgress(
+        staged.data.uploadUrl,
+        file,
+        () => undefined,
+        new AbortController().signal,
+        file.type || undefined,
+      )
+      finalizationStarted = true
+      const finalized = await finalizeUpload.executeAsync({
+        uploadId: staged.data.uploadId,
+      })
+      if (!finalized?.data) {
+        handleResult(undefined, finalized?.serverError)
+        return
+      }
+      handleResult(finalized.data)
+    } catch (failure) {
+      const message =
+        failure instanceof Error ? failure.message : tAudiences("errors.uploadUncertain")
+      if (finalizationStarted) {
+        handleResult(undefined, message)
+      } else {
+        setServerError(message)
+        onFailed({ message, lockUpload: false })
+      }
+    } finally {
+      setIsUploading(false)
+      onPendingChange(false)
     }
-    create.execute({
-      adAccountId: values.adAccountId,
-      pageId: values.pageId,
-      name: values.name,
-      description: values.description,
-      file,
-    })
   })
 
   const errorMessage = serverError ?? lockedMessage
