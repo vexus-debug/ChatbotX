@@ -106,6 +106,11 @@ ALTER TABLE "AnalyticsMessageEvent" ADD CONSTRAINT "AnalyticsMessageEvent_worksp
 -- Native PostgreSQL hourly rollups. The worker refreshes the materialized
 -- seven-day window every five minutes; views below add the raw event tail after
 -- the last successful refresh to preserve real-time aggregate semantics.
+CREATE INDEX "AnalyticsBotMessageEvent_occurredAt_retention_idx" ON "AnalyticsBotMessageEvent" ("occurredAt");
+CREATE INDEX "AnalyticsContactEvent_occurredAt_retention_idx" ON "AnalyticsContactEvent" ("occurredAt");
+CREATE INDEX "AnalyticsConversationEvent_occurredAt_retention_idx" ON "AnalyticsConversationEvent" ("occurredAt");
+CREATE INDEX "AnalyticsMessageEvent_occurredAt_retention_idx" ON "AnalyticsMessageEvent" ("occurredAt");
+--> statement-breakpoint
 CREATE TABLE analytics_hourly_rollup_state (
   id boolean PRIMARY KEY DEFAULT TRUE CHECK (id),
   refreshed_until timestamptz
