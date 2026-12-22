@@ -10,11 +10,14 @@ Date: 2026-12-22
 
 The target Supabase project is PostgreSQL 17.12. The current ChatbotX database implementation is not plain-PostgreSQL portable:
 
-- `Message` and `Attachment` are created as TimescaleDB hypertables, with seven-day chunks and compression after 30 days.
-- The analytics migration creates four Timescale hypertables, applies compression and retention policies, and creates four hourly continuous aggregates using `time_bucket()`.
-- `packages/database/src/timescale.ts` exports `liftDecompressionLimit`, which issues a Timescale-only transaction-local setting. The shared database client re-exports it.
+- `Message` and `Attachment` were created as TimescaleDB hypertables, with seven-day chunks and compression after 30 days.
+- The analytics schema has **five** Timescale hypertables: `AnalyticsBotMessageEvent`, `AnalyticsContactEvent`, `AnalyticsConversationEvent`, `AnalyticsMessageEvent`, and `AnalyticsAgentResponseEvent`. The first four have hourly continuous aggregates; the agent-response table has no continuous aggregate.
+- The four hourly aggregates use `time_bucket()`, refresh a seven-day lookback every five minutes, exclude the newest minute from materialization, and have real-time aggregation enabled. Contact, bot-message and conversation rollups retain three years; message rollups retain ten years. The five raw analytics event tables retain ten years.
+- `ConversionEvent` is a separate Timescale hypertable introduced by the conversion-history feature. It has a 13-month raw retention policy and a separate worker-managed daily/monthly rollup design; it is not one of the four hourly analytics aggregates.
+- Analytics repository readers use `time_bucket()` against both raw event tables and hourly aggregates. Replacing only the migration would therefore leave runtime SQL incompatible with PostgreSQL.
+- The shared workspace-purge path calls `liftDecompressionLimit` while draining analytics rows. The helper must remain until every hypertable caller is converted.
 - Optional message sharding has a shard registry, routing and connection-management layer. The main client can be reused when external shards are not configured, but the deployment configuration and migration tooling still expose this infrastructure.
-- The current message and attachment schemas use composite primary keys containing their time columns. Message source deduplication also includes `createdAt`. Those key shapes are compatible with PostgreSQL declarative range partitioning because each unique key includes its partition key.
+- The current Message and Attachment schemas use composite primary keys containing their time columns. Message source deduplication also includes `createdAt`. Those key shapes are compatible with PostgreSQL declarative range partitioning because each unique key includes its partition key.
 
 The target Supabase project was previously inspected read-only and had no application tables in `public`. No production or live database changes are authorized.
 
@@ -43,16 +46,28 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 
 ### 3. Analytics event storage and rollups
 
-- Replace the four analytics hypertables with native PostgreSQL tables, using monthly range partitioning by `occurredAt` where query volume and retention justify it. Their existing primary keys include `occurredAt`, satisfying the partitioned unique-key requirement.
-- Preserve event fields, enum values, workspace indexes and current retention intent: source event tables currently retain ten years; hourly rollups retain three years for contact, bot-message and conversation events, and ten years for message events.
-- Replace the four Timescale continuous aggregates with ordinary hourly rollup tables.
-- Recompute and upsert affected hourly buckets in bounded windows through an idempotent worker job. The existing Timescale policy refreshes a seven-day lookback every five minutes and excludes the newest minute; preserve this initial freshness/lookback contract unless tests show a different requirement.
-- Make late-arriving events and retries safe. Rollup refresh must replace/recompute a bucket, not blindly add counts a second time.
-- Provide an explicit backfill/rebuild command for older windows and validate aggregate parity against direct source-table queries.
-- Use PostgreSQL date/time truncation or an equivalent stable UTC bucket expression in place of `time_bucket()`. Preserve timezone semantics explicitly.
-- Do not assume a full materialized-view refresh is an acceptable substitute: standard PostgreSQL materialized-view refresh is not equivalent to Timescale's incremental continuous aggregate refresh for these workloads.
+- Replace all five `Analytics*Event` hypertables with native PostgreSQL tables. Use monthly range partitioning by `occurredAt` where justified by measured volume and query plans; all five existing primary keys include `occurredAt`, so their unique-key shape is compatible with partitioning.
+- Preserve all event fields, enum values, workspace indexes and raw retention intent: ten years for all five event tables. `AnalyticsAgentResponseEvent` has no hourly aggregate today and remains a raw-event source for response/SLA statistics.
+- Replace the four Timescale continuous aggregates with ordinary hourly rollup tables, preserving their exact grouping dimensions:
+  - contact: workspace, event type, channel, sender type, country, source and admin;
+  - bot message: workspace, response flag, response type, route type, result and AI provider;
+  - conversation: workspace, event type and destination assignee;
+  - message: workspace, event type, channel, sender type and admin.
+- The current aggregate tables do not include every raw-event filter dimension (notably inbox ID, and in some cases channel). Preserve the current reader behavior: filtered queries that cannot be answered by the aggregate must continue to query raw events.
+- Preserve real-time aggregate semantics. The existing aggregates are configured with `materialized_only = FALSE`; a native rollup refresh that ends one minute behind now must pair stored hourly buckets with a raw-event tail so recent events are not omitted. Recompute complete UTC-hour buckets and cover the unmaterialized tail from raw events.
+- Recompute and upsert affected hourly buckets in bounded windows through an idempotent worker job. The current policy refreshes a seven-day lookback every five minutes and excludes the newest minute from materialization. Late events and retries must be safe: replace/recompute a bucket, never blindly add counts a second time.
+- Preserve rollup retention: three years for contact, bot-message and conversation; ten years for message. Implement cleanup as explicit worker-managed PostgreSQL operations rather than Timescale policies.
+- Replace every analytics `time_bucket()` call, including raw-event readers, with PostgreSQL-native bucketing. Use `date_bin()` for fixed minute/hour intervals and timezone-explicit `date_trunc()` expressions for day/month intervals; verify daylight-saving boundaries and result types.
+- Provide an explicit backfill/rebuild path and validate aggregate parity against direct source-table queries, including null dimensions, late events, filtered reads, bucket boundaries and the real-time tail.
+- Do not assume a full PostgreSQL materialized-view refresh is an acceptable substitute: it is not equivalent to the existing incremental continuous-aggregate behavior.
 
-### 4. Connection and pooling
+### 4. Conversion history
+
+- Treat `ConversionEvent` separately from the five analytics event tables. It is a Timescale hypertable with a 13-month raw retention intent and an existing worker-managed `ConversionDailyStat` rollup/housekeeping design.
+- Convert its storage and retention implementation to native PostgreSQL as part of removing the last Timescale dependency, but preserve the existing conversion rollup, backfill, dirty-day and claim semantics. Do not merge it into the four hourly event rollups.
+- Verify its keyset reads, terminal writes, workspace purge and retention housekeeping before selecting monthly partitioning and cleanup behavior.
+
+### 5. Connection and pooling
 
 - Use the Supabase transaction pooler for short-lived/serverless Builder request traffic with the PostgreSQL driver configured for transaction-pooling compatibility (including disabling prepared statements where required by the selected pooler/driver mode).
 - Use a direct or session-pooled connection for long-running Worker processes when required by worker transaction/session behavior. Keep the number of worker replicas and pool sizes within the project's connection budget.
@@ -60,7 +75,7 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 - Keep migrations on a direct/session-capable connection, not a transaction pooler if the migration runner uses session state or advisory locks.
 - Verify TLS, connection timeouts, retry behavior, transaction semantics and graceful pool shutdown.
 
-### 5. Object storage
+### 6. Object storage
 
 - Treat Supabase Storage as a separate compatibility workstream. Validate upload, download, signed URL, copy, delete, content-type, large-file and retry semantics against the current S3-compatible storage abstraction.
 - Do not assume Supabase Storage is a drop-in S3 API. If required semantics cannot be preserved, keep the abstraction and use an S3-compatible object store such as R2 or another provider rather than weakening file behavior.
@@ -69,7 +84,7 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 
 1. Inventory every Timescale SQL statement, extension reference, helper import, shard-routing call, analytics reader and maintenance command before editing.
 2. Implement native schemas and migrations in a disposable PostgreSQL 17 environment first. Do not run migration or bootstrap commands against the user's live Supabase project.
-3. For fresh databases, create the native partitioned schema directly. For any database with existing application data, use a separately tested copy/backfill/cutover migration; do not assume the empty target project represents every future deployment.
+3. For fresh databases, create the native schema directly. For any database with existing application data, use a separately tested copy/backfill/cutover migration; do not assume the empty target project represents every future deployment.
 4. Keep migration steps idempotent where feasible and provide preflight checks for existing table shape, indexes, constraints and partition coverage.
 5. Run schema-drift checks, migration tests, repository tests, query-plan checks and analytics parity tests after the related changes are complete.
 6. Only after those checks pass should the Supabase deployment profile be considered compatible. Live database migration and deployment require separate explicit authorization.
@@ -77,9 +92,10 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 ## Acceptance criteria
 
 - No required runtime path invokes Timescale-only SQL or requires the TimescaleDB extension.
-- Message and attachment inserts, deduplication, history reads, attachment lookups and cleanup work across partition boundaries.
-- Missing future partitions do not cause data loss or an unhandled insert outage; writes fall back to DEFAULT, and the maintenance job repairs missed months transactionally. Maintenance failures are logged and surfaced as failed worker jobs for operational monitoring.
-- Analytics hourly rollups match source-table aggregates for all supported dimensions, including late-arriving events and bucket boundaries.
+- Message, attachment, all analytics event tables and conversion history work on native PostgreSQL with their existing identity, deduplication, retention and query semantics.
+- Missing future partitions do not cause data loss or an unhandled insert outage; writes fall back to DEFAULT, and maintenance repairs missed months transactionally. Maintenance failures are logged and surfaced as failed worker jobs.
+- Hourly analytics rollups match source-table aggregates for all supported dimensions, including late-arriving events, filtered reads, DST/bucket boundaries and the real-time raw tail.
+- Conversion daily/monthly rollups remain exact under retries, status changes and retention housekeeping.
 - Retention and backfill behavior are explicit, testable and do not delete operational messages unexpectedly.
 - Supabase connection modes work without exhausting the project connection budget.
 - Object-storage behavior is verified before changing the production storage provider.
@@ -87,8 +103,10 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 
 ## Known open questions
 
-- Confirm the exact query and conflict-target usage for all Message and Attachment repositories before finalizing partition DDL.
+- Determine whether monthly partitioning is justified for each analytics event table and ConversionEvent from measured volume and query plans; confirm the default-partition and maintenance strategy.
+- Map every event writer and reader, including the response/SLA analytics path, before changing event storage.
+- Verify the current raw-tail boundary and seven-day cutoff against the exact continuous-aggregate refresh behavior with parity tests.
+- Verify conversion-history housekeeping and keyset reads on the native partitioned table.
 - Determine whether any supported self-hosted deployment still depends on external message shards.
-- Map every analytics reader to the existing hourly aggregate names and confirm whether dashboards depend on real-time/raw-event fallback behavior.
 - Verify Supabase pooler behavior against the exact Node PostgreSQL driver version and all transaction/session features used by Builder and Worker.
 - Complete the storage compatibility test matrix before selecting Supabase Storage versus an external S3-compatible provider.
