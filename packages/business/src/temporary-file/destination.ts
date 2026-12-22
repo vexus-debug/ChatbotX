@@ -8,7 +8,12 @@ import type { TemporaryFileModel } from "@chatbotx.io/database/types"
 export type TemporaryFileScope = { workspaceId: string; inboxId?: string }
 
 /** What the client declares about a file before it uploads it. */
-export type TemporaryFileInput = { fileName: string; sizeBytes: number }
+export type TemporaryFileInput = {
+  fileName: string
+  sizeBytes: number
+  mimeType?: string
+  metadata?: Record<string, unknown>
+}
 
 /**
  * What a failed delivery means for the row:
