@@ -13,6 +13,9 @@ export const WHATSAPP_WEB_LEASE_TTL_SECONDS = 60
 export const WHATSAPP_WEB_SUPERVISOR_INTERVAL_MS = 20_000
 export const WHATSAPP_WEB_RESTART_BACKOFF_MS = [5_000, 30_000, 120_000, 300_000] as const
 const SOCKET_LEASE_KEY = (id: string) => `whatsapp-web:socket:${id}`
+const SEND_RESULT_KEY = (requestId: string) => `whatsapp-web:send-result:${requestId}`
+const SEND_CLAIM_KEY = (requestId: string) => `whatsapp-web:send-claim:${requestId}`
+const SEND_IDEMPOTENCY_TTL_SECONDS = 10 * 60
 const incomingMessageJobId = (accountJid: string, messageId: string) => `whatsapp-web-${accountJid}-${messageId}`.replaceAll(":", "-")
 export const WHATSAPP_WEB_MAX_SESSIONS_PER_WORKER = 10
 
@@ -33,6 +36,52 @@ export class WhatsappWebSessionSupervisor {
   private sweeping: Promise<void> | null = null
   private stopped = false
   private generation = 0
+
+  async sendText(input: {
+    requestId: string
+    workspaceId: string
+    accountJid: string
+    recipientJid: string
+    text: string
+    expiresAt: number
+  }): Promise<{ messageId: string }> {
+    const cached = await distributedStore.get<{ messageId: string }>(SEND_RESULT_KEY(input.requestId))
+    if (cached) return cached
+    if (Date.now() >= input.expiresAt) throw new Error("WhatsApp Web send request expired before dispatch")
+
+    const held = [...this.held.values()].find((item) =>
+      item.target.workspaceId === input.workspaceId &&
+      item.target.accountJid === input.accountJid,
+    )
+    if (!held?.handle || !held.handle.socket.user) {
+      throw new Error("WhatsApp Web account is not currently connected")
+    }
+    if (!/^[^@\s]+@(s\.whatsapp\.net|lid)$/.test(input.recipientJid) || input.recipientJid.endsWith("@g.us")) {
+      throw new Error("WhatsApp Web recipient is not a supported direct-chat JID")
+    }
+    if (!input.text.trim()) throw new Error("WhatsApp Web text message cannot be empty")
+
+    // Claim before the provider call. Baileys/WhatsApp has no idempotency key;
+    // if the process dies after acceptance but before recording the provider ID,
+    // a retry must fail closed rather than send the same CRM message twice.
+    const claimed = await distributedStore.claimKey(
+      SEND_CLAIM_KEY(input.requestId),
+      this.owner,
+      SEND_IDEMPOTENCY_TTL_SECONDS,
+    )
+    if (!claimed) {
+      const previous = await distributedStore.get<{ messageId: string }>(SEND_RESULT_KEY(input.requestId))
+      if (previous) return previous
+      throw new Error("WhatsApp Web send outcome is unknown; duplicate dispatch was blocked")
+    }
+
+    const result = await held.handle.socket.sendMessage(input.recipientJid, { text: input.text })
+    const messageId = result?.key?.id
+    if (!messageId) throw new Error("WhatsApp Web did not return a provider message ID")
+    const response = { messageId }
+    await distributedStore.put(SEND_RESULT_KEY(input.requestId), response, SEND_IDEMPOTENCY_TTL_SECONDS)
+    return response
+  }
 
   sweep(): Promise<void> {
     if (this.stopped) return Promise.resolve()
@@ -186,6 +235,11 @@ export const startWhatsappWebSessionSupervisor = (): void => {
 }
 
 export const sweepWhatsappWebSessions = (): Promise<void> => activeSupervisor?.sweep() ?? Promise.resolve()
+
+export const sendWhatsappWebText = (input: Parameters<WhatsappWebSessionSupervisor["sendText"]>[0]) => {
+  if (!activeSupervisor) throw new Error("WhatsApp Web socket supervisor is not running")
+  return activeSupervisor.sendText(input)
+}
 
 export const stopWhatsappWebSessionSupervisor = async (): Promise<void> => {
   if (supervisorTimer) clearInterval(supervisorTimer)
