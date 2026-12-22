@@ -1,0 +1,59 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a39383a9-060b-4bc7-8388-459e4316b376",
+  "prevIds": [
+    "294471c3-76a6-4956-96d6-6ca5f4f788d8"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "UserQuota",
+        "aiResale"
+      ],
+      "writes": [
+        "s|col|public.UserQuota.aiResale",
+        "n|col|public.UserQuota.aiResale",
+        "e|col|public.UserQuota.aiResale"
+      ],
+      "reads": [
+        "n|tbl|public.UserQuota",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "UserQuota",
+        "aiCreditMarkupBps"
+      ],
+      "writes": [
+        "s|col|public.UserQuota.aiCreditMarkupBps",
+        "n|col|public.UserQuota.aiCreditMarkupBps",
+        "e|col|public.UserQuota.aiCreditMarkupBps"
+      ],
+      "reads": [
+        "n|tbl|public.UserQuota",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"TemporaryFilePurpose\"]",
+      "set": {
+        "values": [
+          "metaBusinessAgentKnowledge",
+          "facebookMarketingMessageAudienceImport"
+        ]
+      }
+    }
+  ]
+}
