@@ -4,6 +4,7 @@ import {
   workspaceMemberService,
 } from "@chatbotx.io/business"
 import { distributedStore } from "@chatbotx.io/redis"
+import { getChannelMediaPrefix, uploader } from "@chatbotx.io/filesystem"
 import { createId } from "@chatbotx.io/utils"
 import { createWhatsappWebAuthState, startWhatsappWebSession } from "@chatbotx.io/integration-whatsapp-web/runtime"
 import { normalizeError } from "universal-error-normalizer"
@@ -31,6 +32,19 @@ type Held = {
   retryTimer: ReturnType<typeof setTimeout> | null
 }
 
+type RuntimeSettings = Awaited<ReturnType<typeof integrationWhatsappWebService.getRuntimeSettings>>
+const isWhatsappWebRuntimeActive = (settings: RuntimeSettings, now = new Date()): boolean => {
+  if (settings.paused) return false
+  let parts: Record<string, string>
+  try {
+    parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map((part) => [part.type, part.value]))
+  } catch { return false }
+  const current = Number(parts.hour) * 60 + Number(parts.minute)
+  const start = Number(settings.startTime.slice(0, 2)) * 60 + Number(settings.startTime.slice(3))
+  const end = Number(settings.endTime.slice(0, 2)) * 60 + Number(settings.endTime.slice(3))
+  return start <= end ? current >= start && current < end : current >= start || current < end
+}
+
 /** One Redis lease per account prevents multiple worker replicas opening the same WhatsApp Web session. */
 export class WhatsappWebSessionSupervisor {
   private readonly owner = `whatsapp-web-${createId()}`
@@ -52,6 +66,8 @@ export class WhatsappWebSessionSupervisor {
     if (cached) return cached
     if (Date.now() >= input.expiresAt) throw new Error("WhatsApp Web send request expired before dispatch")
 
+    const runtimeSettings = await integrationWhatsappWebService.getRuntimeSettings({ workspaceId: input.workspaceId })
+    if (!isWhatsappWebRuntimeActive(runtimeSettings)) throw new Error("WhatsApp Web sending is paused or outside configured operating hours")
     const contact = await contactService.findById({ workspaceId: input.workspaceId, id: input.contactId })
     if (!contact) throw new Error("WhatsApp Web recipient contact no longer exists in this workspace")
     if (contact.blockedAt) throw new Error("WhatsApp Web send blocked because this contact is blocked")
@@ -91,6 +107,8 @@ export class WhatsappWebSessionSupervisor {
     const waitMs = sendAt - Date.now()
     if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs))
     if (Date.now() >= input.expiresAt) throw new Error("WhatsApp Web send request expired while waiting for the account rate limit")
+    const latestRuntimeSettings = await integrationWhatsappWebService.getRuntimeSettings({ workspaceId: input.workspaceId })
+    if (!isWhatsappWebRuntimeActive(latestRuntimeSettings)) throw new Error("WhatsApp Web sending was paused before provider dispatch")
 
     const result = await held.handle.socket.sendMessage(input.recipientJid, { text: input.text })
     const messageId = result?.key?.id
@@ -120,11 +138,18 @@ export class WhatsappWebSessionSupervisor {
       logger.warn({ err: normalizeError(error) }, "WhatsApp Web account listing failed; current socket leases were renewed")
       return
     }
-    const byId = new Map(targets.map((target) => [target.id, target]))
+    const settingsByWorkspace = new Map<string, Awaited<ReturnType<typeof integrationWhatsappWebService.getRuntimeSettings>>>()
+    for (const target of targets) {
+      if (!settingsByWorkspace.has(target.workspaceId)) {
+        settingsByWorkspace.set(target.workspaceId, await integrationWhatsappWebService.getRuntimeSettings({ workspaceId: target.workspaceId }))
+      }
+    }
+    const activeTargets = targets.filter((target) => isWhatsappWebRuntimeActive(settingsByWorkspace.get(target.workspaceId)!))
+    const byId = new Map(activeTargets.map((target) => [target.id, target]))
     for (const [id] of this.held) {
       if (!byId.has(id)) await this.drop(id, "account is no longer active")
     }
-    for (const target of targets) {
+    for (const target of activeTargets) {
       if (this.stopped || this.held.size >= WHATSAPP_WEB_MAX_SESSIONS_PER_WORKER) break
       if (this.held.has(target.id)) continue
       const claimed = await distributedStore.claimKey(SOCKET_LEASE_KEY(target.id), this.owner, WHATSAPP_WEB_LEASE_TTL_SECONDS).catch(() => false)
@@ -175,7 +200,21 @@ export class WhatsappWebSessionSupervisor {
         },
         onMessage: async (payload) => {
           if (this.held.get(held.target.id) !== held || held.generation !== generation || this.stopped) return
-          const data = { integrationType: "whatsappWeb", integrationIdentifier: held.target.accountJid, payload }
+          const { mediaBytes, ...messagePayload } = payload
+          if (mediaBytes?.length) {
+            if (mediaBytes.length > 25 * 1024 * 1024) throw new Error("WhatsApp Web media exceeded the inbound size limit after download")
+            const mimeType = messagePayload.media?.mimetype || "application/octet-stream"
+            const prefix = getChannelMediaPrefix({ channel: "whatsappWeb", workspaceId: held.target.workspaceId, integrationId: held.target.id })
+            const originPath = `${prefix}/${createId()}`
+            await uploader.putObject(originPath, mediaBytes, {
+              ACL: "public-read", ContentLength: mediaBytes.length, ContentType: mimeType,
+            })
+            const mediaType = messagePayload.messageType
+            const fileType = mediaType === "image" || mediaType === "sticker" ? "image"
+              : mediaType === "video" ? "video" : mediaType === "audio" ? "audio" : "file"
+            messagePayload.media = { ...messagePayload.media, originPath, size: mediaBytes.length, fileType }
+          }
+          const data = { integrationType: "whatsappWeb", integrationIdentifier: held.target.accountJid, payload: messagePayload }
           await enqueueIntegrationJob(
             payload.fromSelf
               ? { type: IntegrationJobAction.incomingMessageEcho, data }
