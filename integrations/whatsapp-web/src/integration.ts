@@ -25,6 +25,14 @@ export const whatsappWebIncomingPayloadSchema = z.object({
   media: z.object({ mimetype: z.string().optional(), fileName: z.string().optional(), caption: z.string().optional() }).nullable(),
 })
 
+const whatsappWebStatusPayloadSchema = z.object({
+  messageId: z.string().min(1),
+  recipientJid: z.string().min(1),
+  status: z.enum(["delivered", "read", "failed"]),
+  timestamp: z.number().int().nonnegative(),
+  error: z.unknown().optional(),
+})
+
 const receiveMessage = async ({ data }: { data: { payload: unknown } }) => {
   const parsed = whatsappWebIncomingPayloadSchema.safeParse(data.payload)
   if (!parsed.success) return null
@@ -85,6 +93,23 @@ const config: IntegrationDefinition<WhatsappWebConfig, WhatsappWebChannelAuth> =
   name: "whatsappWeb",
   channels: { channel: { message: {
     receiveMessage,
+    handleMessageStatus: async ({ data }) => {
+      const parsed = whatsappWebStatusPayloadSchema.safeParse(data.payload)
+      if (!parsed.success) return null
+      const payload = parsed.data
+      const message: IncomingMessage = {
+        sourceId: payload.messageId,
+        messageType: messageTypes.enum.outgoing,
+        contentType: contentTypes.enum.text,
+      }
+      return {
+        message,
+        contact: { sourceId: payload.recipientJid },
+        postbackAction: null,
+        quickReplyAction: null,
+        ref: null,
+      }
+    },
     sendMessage: async ({ ctx, data }) => {
       if (data.message.contentType !== contentTypes.enum.text || data.message.attachments?.length) {
         throw new ChannelError("WhatsApp Web currently supports text messages only", ChannelErrorCategory.PAYLOAD_INVALID)
