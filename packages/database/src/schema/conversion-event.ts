@@ -54,18 +54,18 @@ export const conversionStatPeriod = pgEnum(
 )
 
 /**
- * Raw conversion history, kept 13 months: a TimescaleDB hypertable by
- * `occurredAt` (30-day chunks, compressed after 70 days, whole chunks dropped
- * after 13 months; the policies live in the migration SQL, as for the
- * `Analytics*Event` hypertables). One row per terminal Meta CAPI / Auto send
- * event, copied by the terminal-transition services in the same transaction as
- * the working-table update; `id` is the deterministic Conversions id
- * (`mc_<MetaCapiEvent.id>`, `ac_<AdsConversionEvent.id>`).
+ * Raw conversion history, retained for at least 13 months in native PostgreSQL
+ * monthly range partitions by `occurredAt`. The daily partition-maintenance
+ * worker provisions the current month and three future months, heals rows that
+ * reached DEFAULT, and drops complete expired months. One row per terminal Meta
+ * CAPI / Auto send event, copied by the terminal-transition services in the same
+ * transaction as the working-table update; `id` is the deterministic Conversions
+ * id (`mc_<MetaCapiEvent.id>`, `ac_<AdsConversionEvent.id>`).
  *
  * Only `workspaceId` is a foreign key (cascade, like the analytics tables):
  * every other link resolves at read time and tolerates deleted rows. No click
  * ids, hashed identifiers, tokens or raw provider payloads are stored here.
- * Workspace purge deletes it through `WORKSPACE_ANALYTICS_HYPERTABLES`.
+ * Workspace purge deletes it through `WORKSPACE_ANALYTICS_EVENT_TABLES`.
  */
 export const conversionEventModel = pgTable(
   "ConversionEvent",
