@@ -63,9 +63,11 @@ Use Supabase's managed PostgreSQL as the single operational database for the ini
 
 ### 4. Conversion history
 
-- Treat `ConversionEvent` separately from the five analytics event tables. It is a Timescale hypertable with a 13-month raw retention intent and an existing worker-managed `ConversionDailyStat` rollup/housekeeping design.
-- Convert its storage and retention implementation to native PostgreSQL as part of removing the last Timescale dependency, but preserve the existing conversion rollup, backfill, dirty-day and claim semantics. Do not merge it into the four hourly event rollups.
-- Verify its keyset reads, terminal writes, workspace purge and retention housekeeping before selecting monthly partitioning and cleanup behavior.
+- Treat `ConversionEvent` separately from the five analytics event tables. It has a 13-month raw retention intent and an existing worker-managed `ConversionDailyStat` rollup/housekeeping design.
+- Use native PostgreSQL monthly range partitions by `occurredAt`, with a DEFAULT partition and current-month plus three-future-month provisioning in the fresh-install migration.
+- Extend the daily partition-maintenance worker to heal rows that reach DEFAULT and drop only complete monthly partitions whose upper bound is beyond the 13-month retention boundary. This preserves whole-chunk retention semantics; the oldest retained month may extend slightly beyond 13 months.
+- Preserve the existing conversion daily/monthly rollup, backfill, dirty-day, claim, keyset-read and terminal-write semantics. Do not merge conversion history into the four hourly event rollups.
+- Workspace purge deletes ConversionEvent through ordinary PostgreSQL deletes; it no longer needs Timescale decompression settings.
 
 ### 5. Connection and pooling
 
