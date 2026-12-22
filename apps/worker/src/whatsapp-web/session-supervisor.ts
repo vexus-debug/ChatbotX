@@ -6,12 +6,14 @@ import { distributedStore } from "@chatbotx.io/redis"
 import { createId } from "@chatbotx.io/utils"
 import { createWhatsappWebAuthState, startWhatsappWebSession } from "@chatbotx.io/integration-whatsapp-web/runtime"
 import { normalizeError } from "universal-error-normalizer"
+import { enqueueIntegrationJob, IntegrationJobAction } from "@chatbotx.io/worker-config"
 import { logger } from "../lib/logger"
 
 export const WHATSAPP_WEB_LEASE_TTL_SECONDS = 60
 export const WHATSAPP_WEB_SUPERVISOR_INTERVAL_MS = 20_000
 export const WHATSAPP_WEB_RESTART_BACKOFF_MS = [5_000, 30_000, 120_000, 300_000] as const
 const SOCKET_LEASE_KEY = (id: string) => `whatsapp-web:socket:${id}`
+const incomingMessageJobId = (accountJid: string, messageId: string) => `whatsapp-web-${accountJid}-${messageId}`.replaceAll(":", "-")
 export const WHATSAPP_WEB_MAX_SESSIONS_PER_WORKER = 10
 
 type Target = Awaited<ReturnType<typeof integrationWhatsappWebService.listListenTargets>>[number]
@@ -104,6 +106,16 @@ export class WhatsappWebSessionSupervisor {
           }
           await integrationWhatsappWebService.markSocketError({ id: held.target.id, workspaceId: held.target.workspaceId, error: `WhatsApp socket disconnected (${event.statusCode ?? "unknown"})` }).catch(() => undefined)
           this.scheduleRetry(held)
+        },
+        onMessage: async (payload) => {
+          if (this.held.get(held.target.id) !== held || held.generation !== generation || this.stopped) return
+          const data = { integrationType: "whatsappWeb", integrationIdentifier: held.target.accountJid, payload }
+          await enqueueIntegrationJob(
+            payload.fromSelf
+              ? { type: IntegrationJobAction.incomingMessageEcho, data }
+              : { type: IntegrationJobAction.incomingMessage, data },
+            { jobId: incomingMessageJobId(held.target.accountJid, payload.messageId) },
+          )
         },
         onError: async (error) => {
           logger.error({ err: normalizeError(error), integrationId: held.target.id }, "WhatsApp Web auth persistence failed")
