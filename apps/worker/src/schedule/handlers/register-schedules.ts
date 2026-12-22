@@ -354,6 +354,20 @@ export const registerSchedules = async () => {
   )
 
   await scheduleQueue.upsertJobScheduler(
+    ScheduleJobData.refreshHourlyAnalyticsRollups,
+    {
+      pattern: "*/5 * * * *",
+    },
+    {
+      name: ScheduleJobData.refreshHourlyAnalyticsRollups,
+      data: {
+        type: ScheduleJobData.refreshHourlyAnalyticsRollups,
+        data: {},
+      },
+    },
+  )
+
+  await scheduleQueue.upsertJobScheduler(
     ScheduleJobData.maintainChannelPostMetricPartitions,
     {
       pattern: "40 1 * * *",
