@@ -2,8 +2,7 @@ import { and, db, eq, isUniqueViolationError } from "@chatbotx.io/database/clien
 import { integrationTypes } from "@chatbotx.io/database/partials"
 import { connectionModel, inboxModel, integrationWhatsappWebModel } from "@chatbotx.io/database/schema"
 import type { IntegrationWhatsappWebModel } from "@chatbotx.io/database/types"
-import { encryptUtils } from "@chatbotx.io/encryption"
-import { createId } from "@chatbotx.io/utils"
+import type { EncryptedData } from "@chatbotx.io/encryption"
 import { BaseService } from "../base.service"
 import { withQuotaCompensation, type ConnectionQuotaConsumption } from "../connection"
 import { connectionStateService } from "../connection/state-service"
@@ -19,7 +18,7 @@ export type WhatsappWebAccount = Pick<IntegrationWhatsappWebModel,
   "id" | "workspaceId" | "inboxId" | "accountJid" | "name" | "profilePictureUrl" | "lastError" | "lastConnectedAt" | "createdAt"
 > & { status: string }
 
-/** Workspace-scoped business boundary for QR-connected WhatsApp Web accounts. */
+/** Workspace-scoped business boundary for QR-connected WhatsApp Web accounts. The auth store owns encryption and uses `whatsappWeb:${integrationId}` as AAD. */
 class IntegrationWhatsappWebService extends BaseService {
   async listByWorkspace(input: { workspaceId: string }): Promise<WhatsappWebAccount[]> {
     const rows = await db.select({
@@ -55,19 +54,18 @@ class IntegrationWhatsappWebService extends BaseService {
     return row
   }
 
-  /** Decrypts protocol state only for a worker that already has the tenant-scoped row. */
-  async loadSession(input: { id: string; workspaceId: string }): Promise<unknown> {
-    const row = await this.findForWorker(input)
-    return JSON.parse(await encryptUtils.decryptText(row.auth, row.id)) as unknown
+  /** Returns encrypted protocol state; the Baileys auth store decrypts it with its versioned AAD. */
+  async loadEncryptedSession(input: { id: string; workspaceId: string }): Promise<EncryptedData> {
+    return (await this.findForWorker(input)).auth
   }
 
   /** Finalizes a successful QR login and creates Inbox, encrypted auth and Connection atomically. */
   async createFromQr(input: {
-    workspaceId: string; ownerId: string
-    accountJid: string; auth: unknown; profile: WhatsappWebProfile
+    workspaceId: string; ownerId: string; integrationId: string
+    accountJid: string; auth: EncryptedData; profile: WhatsappWebProfile
   }): Promise<{ integrationId: string; inboxId: string }> {
-    const integrationId = createId()
-    const encryptedAuth = await encryptUtils.encryptObject(input.auth, integrationId)
+    const integrationId = input.integrationId
+    const encryptedAuth = input.auth
     const quotaConsumption: ConnectionQuotaConsumption = { consumed: false, workspaceUsageIncremented: false }
     try {
       return await withQuotaCompensation(
@@ -110,9 +108,9 @@ class IntegrationWhatsappWebService extends BaseService {
 
   /** Replaces a prior session in the same tenant without creating another Inbox. */
   async reconnectFromQr(input: {
-    id: string; workspaceId: string; ownerId: string; auth: unknown; profile: WhatsappWebProfile
+    id: string; workspaceId: string; ownerId: string; auth: EncryptedData; profile: WhatsappWebProfile
   }): Promise<void> {
-    const encryptedAuth = await encryptUtils.encryptObject(input.auth, input.id)
+    const encryptedAuth = input.auth
     const quotaConsumption: ConnectionQuotaConsumption = { consumed: false, workspaceUsageIncremented: false }
     await withQuotaCompensation(
       { ownerId: input.ownerId, quotaConsumption, context: { provider: "whatsappWeb", workspaceId: input.workspaceId, integrationId: input.id } },
@@ -134,9 +132,9 @@ class IntegrationWhatsappWebService extends BaseService {
     )
   }
 
-  /** Updates encrypted Baileys state; the stable row ID is also its AAD. */
-  async updateSession(input: { id: string; workspaceId: string; auth: unknown; profile?: WhatsappWebProfile }): Promise<void> {
-    const encryptedAuth = await encryptUtils.encryptObject(input.auth, input.id)
+  /** Persists an already encrypted Baileys auth-state snapshot from the auth store. */
+  async updateSession(input: { id: string; workspaceId: string; auth: EncryptedData; profile?: WhatsappWebProfile }): Promise<void> {
+    const encryptedAuth = input.auth
     await db.transaction(async (tx) => {
       const [row] = await tx.update(integrationWhatsappWebModel).set({
         auth: encryptedAuth,
