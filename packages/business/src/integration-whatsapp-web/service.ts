@@ -68,12 +68,14 @@ class IntegrationWhatsappWebService extends BaseService {
     const integrationId = input.integrationId
     const encryptedAuth = input.auth
     if (input.existingIntegrationId) {
+      const existing = await this.findForWorker({ id: input.existingIntegrationId, workspaceId: input.workspaceId })
+      if (existing.accountJid !== input.accountJid) {
+        throw notFoundException("WhatsApp Web account identity changed during reconnect")
+      }
       await this.reconnectFromQr({
         id: input.existingIntegrationId, workspaceId: input.workspaceId,
         ownerId: input.ownerId, auth: encryptedAuth, profile: input.profile,
       })
-      const existing = await this.findForWorker({ id: input.existingIntegrationId, workspaceId: input.workspaceId })
-      if (existing.accountJid !== input.accountJid) throw notFoundException("WhatsApp Web account identity changed during reconnect")
       return { integrationId: existing.id, inboxId: existing.inboxId }
     }
     const quotaConsumption: ConnectionQuotaConsumption = { consumed: false, workspaceUsageIncremented: false }
