@@ -1,0 +1,177 @@
+import {
+  integrationWhatsappWebService,
+  workspaceMemberService,
+} from "@chatbotx.io/business"
+import { distributedStore } from "@chatbotx.io/redis"
+import { createId } from "@chatbotx.io/utils"
+import { createWhatsappWebAuthState, startWhatsappWebSession } from "@chatbotx.io/integration-whatsapp-web/runtime"
+import { normalizeError } from "universal-error-normalizer"
+import { logger } from "../lib/logger"
+
+export const WHATSAPP_WEB_LEASE_TTL_SECONDS = 60
+export const WHATSAPP_WEB_SUPERVISOR_INTERVAL_MS = 20_000
+export const WHATSAPP_WEB_RESTART_BACKOFF_MS = [5_000, 30_000, 120_000, 300_000] as const
+const SOCKET_LEASE_KEY = (id: string) => `whatsapp-web:socket:${id}`
+export const WHATSAPP_WEB_MAX_SESSIONS_PER_WORKER = 10
+
+type Target = Awaited<ReturnType<typeof integrationWhatsappWebService.listListenTargets>>[number]
+type Held = {
+  target: Target
+  handle: Awaited<ReturnType<typeof startWhatsappWebSession>> | null
+  starting: boolean
+  generation: number
+  failures: number
+  retryTimer: ReturnType<typeof setTimeout> | null
+}
+
+/** One Redis lease per account prevents multiple worker replicas opening the same WhatsApp Web session. */
+export class WhatsappWebSessionSupervisor {
+  private readonly owner = `whatsapp-web-${createId()}`
+  private readonly held = new Map<string, Held>()
+  private sweeping: Promise<void> | null = null
+  private stopped = false
+  private generation = 0
+
+  sweep(): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    this.sweeping ??= this.runSweep().finally(() => { this.sweeping = null })
+    return this.sweeping
+  }
+
+  private async runSweep(): Promise<void> {
+    const targets = await integrationWhatsappWebService.listListenTargets({ limit: 50_000 })
+    const byId = new Map(targets.map((target) => [target.id, target]))
+    for (const [id, held] of this.held) {
+      if (!byId.has(id)) {
+        await this.drop(id, "account is no longer active")
+        continue
+      }
+      const renewed = await distributedStore.renewKeyIfOwner(SOCKET_LEASE_KEY(id), this.owner, WHATSAPP_WEB_LEASE_TTL_SECONDS).catch(() => false)
+      if (!renewed) await this.drop(id, "socket lease lost", false)
+    }
+    for (const target of targets) {
+      if (this.stopped || this.held.size >= WHATSAPP_WEB_MAX_SESSIONS_PER_WORKER) break
+      if (this.held.has(target.id)) continue
+      const claimed = await distributedStore.claimKey(SOCKET_LEASE_KEY(target.id), this.owner, WHATSAPP_WEB_LEASE_TTL_SECONDS).catch(() => false)
+      if (!claimed) continue
+      const held: Held = { target, handle: null, starting: false, generation: ++this.generation, failures: 0, retryTimer: null }
+      this.held.set(target.id, held)
+      void this.start(held)
+    }
+  }
+
+  private async start(held: Held): Promise<void> {
+    if (this.stopped || this.held.get(held.target.id) !== held || held.starting) return
+    held.starting = true
+    const generation = held.generation
+    let connectionClosed = false
+    try {
+      if (held.handle) {
+        await held.handle.stop()
+        held.handle = null
+      }
+      const encryptedState = await integrationWhatsappWebService.loadEncryptedSession({ id: held.target.id, workspaceId: held.target.workspaceId })
+      const auth = await createWhatsappWebAuthState({
+        accountKey: held.target.id,
+        encryptedState,
+        saveEncryptedState: (value) => integrationWhatsappWebService.saveEncryptedSession({ id: held.target.id, workspaceId: held.target.workspaceId, auth: value }),
+      })
+      const handle = await startWhatsappWebSession({
+        auth,
+        onConnection: async (event) => {
+          if (this.held.get(held.target.id) !== held || held.generation !== generation || this.stopped) return
+          if (event.type === "open") {
+            held.failures = 0
+            logger.info({ integrationId: held.target.id, workspaceId: held.target.workspaceId }, "WhatsApp Web session restored")
+            return
+          }
+          connectionClosed = true
+          const current = held.handle
+          held.handle = null
+          await current?.stop()
+          if (event.loggedOut) {
+            const ownerId = await workspaceMemberService.findOwnerUserIdByWorkspaceId({ workspaceId: held.target.workspaceId })
+            if (ownerId) await integrationWhatsappWebService.markLoggedOut({ id: held.target.id, workspaceId: held.target.workspaceId, ownerId })
+            await this.drop(held.target.id, "WhatsApp session logged out")
+            return
+          }
+          await integrationWhatsappWebService.markSocketError({ id: held.target.id, workspaceId: held.target.workspaceId, error: `WhatsApp socket disconnected (${event.statusCode ?? "unknown"})` }).catch(() => undefined)
+          this.scheduleRetry(held)
+        },
+        onError: async (error) => {
+          logger.error({ err: normalizeError(error), integrationId: held.target.id }, "WhatsApp Web auth persistence failed")
+          await integrationWhatsappWebService.markSocketError({ id: held.target.id, workspaceId: held.target.workspaceId, error: error.message }).catch(() => undefined)
+          connectionClosed = true
+          if (held.handle) await held.handle.stop()
+          held.handle = null
+          this.scheduleRetry(held)
+        },
+      })
+      if (this.held.get(held.target.id) === held && held.generation === generation && !this.stopped && !connectionClosed) {
+        held.handle = handle
+        logger.info({ integrationId: held.target.id, workspaceId: held.target.workspaceId }, "WhatsApp Web session supervisor started")
+      } else {
+        await handle.stop()
+        if (connectionClosed && this.held.get(held.target.id) === held) this.scheduleRetry(held)
+      }
+    } catch (error) {
+      logger.warn({ err: normalizeError(error), integrationId: held.target.id }, "WhatsApp Web session could not start; retry scheduled")
+      await integrationWhatsappWebService.markSocketError({ id: held.target.id, workspaceId: held.target.workspaceId, error: error instanceof Error ? error.message : "session_start_failed" }).catch(() => undefined)
+      this.scheduleRetry(held)
+    } finally {
+      held.starting = false
+    }
+  }
+
+  private scheduleRetry(held: Held): void {
+    if (this.stopped || this.held.get(held.target.id) !== held || held.retryTimer) return
+    const delay = WHATSAPP_WEB_RESTART_BACKOFF_MS[Math.min(held.failures, WHATSAPP_WEB_RESTART_BACKOFF_MS.length - 1)]
+    held.failures += 1
+    held.retryTimer = setTimeout(() => {
+      held.retryTimer = null
+      void this.start(held)
+    }, delay)
+  }
+
+  private async drop(id: string, reason: string, releaseLease = true): Promise<void> {
+    const held = this.held.get(id)
+    if (!held) return
+    this.held.delete(id)
+    if (held.retryTimer) clearTimeout(held.retryTimer)
+    held.generation += 1
+    await held.handle?.stop().catch(() => undefined)
+    if (releaseLease) await distributedStore.releaseKeyIfOwner(SOCKET_LEASE_KEY(id), this.owner).catch(() => false)
+    logger.info({ integrationId: id, reason }, "WhatsApp Web session supervisor released account")
+  }
+
+  async stop(): Promise<void> {
+    if (this.stopped) return
+    this.stopped = true
+    await Promise.all([...this.held.keys()].map((id) => this.drop(id, "worker shutting down")))
+  }
+}
+
+let activeSupervisor: WhatsappWebSessionSupervisor | null = null
+let supervisorTimer: ReturnType<typeof setInterval> | null = null
+
+export const startWhatsappWebSessionSupervisor = (): void => {
+  if (activeSupervisor) return
+  activeSupervisor = new WhatsappWebSessionSupervisor()
+  const tick = () => {
+    void activeSupervisor?.sweep().catch((error: unknown) => {
+      logger.error({ err: normalizeError(error) }, "WhatsApp Web supervisor sweep failed")
+    })
+  }
+  supervisorTimer = setInterval(tick, WHATSAPP_WEB_SUPERVISOR_INTERVAL_MS)
+  tick()
+}
+
+export const sweepWhatsappWebSessions = (): Promise<void> => activeSupervisor?.sweep() ?? Promise.resolve()
+
+export const stopWhatsappWebSessionSupervisor = async (): Promise<void> => {
+  if (supervisorTimer) clearInterval(supervisorTimer)
+  supervisorTimer = null
+  const supervisor = activeSupervisor
+  activeSupervisor = null
+  await supervisor?.stop()
+}
