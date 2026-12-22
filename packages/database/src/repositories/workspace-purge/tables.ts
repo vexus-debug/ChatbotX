@@ -13,8 +13,8 @@ export const HEAVY_WORKSPACE_TABLES = [
   "AdsConversionEvent",
   "GoogleAdsConversionEvent",
   "TiktokConversionEvent",
-  // Ordinary rollup tables of the conversion history (the raw rows are a
-  // hypertable, purged below): keyset-drained like the tables above.
+  // Ordinary rollup tables of the conversion history (the raw rows remain a
+  // Timescale hypertable until the conversion-history migration): keyset-drained like the tables above.
   "ConversionDailyStat",
   "ConversionStatDirty",
   "ConversionStatClaim",
