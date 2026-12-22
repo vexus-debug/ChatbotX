@@ -92,7 +92,7 @@ async function createMonthlyPartition(
     `)
 
     await tx.execute(sql`
-      CREATE TABLE IF NOT EXISTS ${sql.identifier(name)}
+      CREATE TABLE ${sql.identifier(name)}
       PARTITION OF ${sql.identifier(parent)}
       FOR VALUES FROM (${sql.raw(`'${from}'`)}) TO (${sql.raw(`'${to}'`)})
     `)
