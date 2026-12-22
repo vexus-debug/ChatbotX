@@ -5,7 +5,6 @@ import {
   db,
   eq,
   inArray,
-  liftDecompressionLimit,
   lte,
   sql,
 } from "@chatbotx.io/database/client"
@@ -206,10 +205,9 @@ class MessageCleanupService extends BaseService {
   private async purgeRow(row: MessageCleanupModel): Promise<void> {
     const attachmentPaths: string[] = []
 
-    // Main-DB hypertables: bound every statement by conversationId (the
-    // compression segmentby column) and by the delete moment, so a re-created
-    // contact's newer rows can never be swept up. `liftDecompressionLimit`
-    // clears the TimescaleDB decompression cap for each transaction only.
+    // Bound every statement by conversationId and the delete moment, so a
+    // re-created contact's newer rows can never be swept up. Partition pruning
+    // uses the createdAt predicate; deletes remain bounded by conversation batch.
     for (
       let i = 0;
       i < row.conversationIds.length;
@@ -220,8 +218,6 @@ class MessageCleanupService extends BaseService {
         i + CONVERSATION_DELETE_BATCH_SIZE,
       )
       await db.transaction(async (tx) => {
-        await liftDecompressionLimit(tx)
-
         const attachments = await tx
           .select({
             originPath: attachmentModel.originPath,
