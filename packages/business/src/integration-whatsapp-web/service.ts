@@ -1,0 +1,141 @@
+import { and, db, eq, isUniqueViolationError } from "@chatbotx.io/database/client"
+import { integrationTypes } from "@chatbotx.io/database/partials"
+import { connectionModel, inboxModel, integrationWhatsappWebModel } from "@chatbotx.io/database/schema"
+import type { IntegrationWhatsappWebModel } from "@chatbotx.io/database/types"
+import { encryptUtils } from "@chatbotx.io/encryption"
+import { createId } from "@chatbotx.io/utils"
+import { BaseService } from "../base.service"
+import { withQuotaCompensation, type ConnectionQuotaConsumption } from "../connection"
+import { connectionStateService } from "../connection/state-service"
+import { channelDuplicatedException, notFoundException } from "../errors"
+import { inboxService } from "../inbox/service"
+
+const ACCOUNT_JID_UNIQUE_CONSTRAINT = "IntegrationWhatsappWeb_accountJid_key"
+const byIdInWorkspace = (input: { id: string; workspaceId: string }) =>
+  and(eq(integrationWhatsappWebModel.id, input.id), eq(integrationWhatsappWebModel.workspaceId, input.workspaceId))
+
+export type WhatsappWebProfile = { displayName: string; profilePictureUrl?: string | null }
+export type WhatsappWebAccount = Pick<IntegrationWhatsappWebModel,
+  "id" | "workspaceId" | "inboxId" | "accountJid" | "name" | "profilePictureUrl" | "lastError" | "lastConnectedAt" | "createdAt"
+> & { status: string }
+
+/** Workspace-scoped business boundary for QR-connected WhatsApp Web accounts. */
+class IntegrationWhatsappWebService extends BaseService {
+  async listByWorkspace(input: { workspaceId: string }): Promise<WhatsappWebAccount[]> {
+    const rows = await db.select({
+      id: integrationWhatsappWebModel.id,
+      workspaceId: integrationWhatsappWebModel.workspaceId,
+      inboxId: integrationWhatsappWebModel.inboxId,
+      accountJid: integrationWhatsappWebModel.accountJid,
+      name: integrationWhatsappWebModel.name,
+      profilePictureUrl: integrationWhatsappWebModel.profilePictureUrl,
+      lastError: integrationWhatsappWebModel.lastError,
+      lastConnectedAt: integrationWhatsappWebModel.lastConnectedAt,
+      createdAt: integrationWhatsappWebModel.createdAt,
+      status: connectionModel.status,
+    }).from(integrationWhatsappWebModel).leftJoin(connectionModel, and(
+      eq(connectionModel.workspaceId, integrationWhatsappWebModel.workspaceId),
+      eq(connectionModel.provider, integrationTypes.enum.whatsappWeb),
+      eq(connectionModel.sourceId, integrationWhatsappWebModel.accountJid),
+    )).where(eq(integrationWhatsappWebModel.workspaceId, input.workspaceId))
+      .orderBy(integrationWhatsappWebModel.createdAt)
+    return rows.map((row) => ({ ...row, status: row.status ?? "disconnected" }))
+  }
+
+  async get(input: { id: string; workspaceId: string }): Promise<WhatsappWebAccount> {
+    const row = (await this.listByWorkspace({ workspaceId: input.workspaceId })).find((item) => item.id === input.id)
+    if (!row) throw notFoundException("WhatsApp Web account not found")
+    return row
+  }
+
+  /** Worker-only lookup. The returned auth blob remains encrypted. */
+  async findForWorker(input: { id: string; workspaceId: string }): Promise<IntegrationWhatsappWebModel> {
+    const [row] = await db.select().from(integrationWhatsappWebModel).where(byIdInWorkspace(input)).limit(1)
+    if (!row) throw notFoundException("WhatsApp Web account not found")
+    return row
+  }
+
+  /** Decrypts protocol state only for a worker that already has the tenant-scoped row. */
+  async loadSession(input: { id: string; workspaceId: string }): Promise<unknown> {
+    const row = await this.findForWorker(input)
+    return JSON.parse(await encryptUtils.decryptText(row.auth, row.id)) as unknown
+  }
+
+  /** Finalizes a successful QR login and creates Inbox, encrypted auth and Connection atomically. */
+  async createFromQr(input: {
+    workspaceId: string; ownerId: string
+    accountJid: string; auth: unknown; profile: WhatsappWebProfile
+  }): Promise<{ integrationId: string; inboxId: string }> {
+    const integrationId = createId()
+    const encryptedAuth = await encryptUtils.encryptObject(input.auth, integrationId)
+    const quotaConsumption: ConnectionQuotaConsumption = { consumed: false, workspaceUsageIncremented: false }
+    try {
+      return await withQuotaCompensation(
+        { ownerId: input.ownerId, quotaConsumption, context: { provider: "whatsappWeb", workspaceId: input.workspaceId } },
+        () => db.transaction(async (tx) => {
+        const { inbox } = await inboxService.create({
+          tx, ownerId: input.ownerId, skipQuota: true,
+          data: { workspaceId: input.workspaceId, name: input.profile.displayName, channel: "whatsapp", sourceId: input.accountJid },
+        })
+        await tx.insert(integrationWhatsappWebModel).values({
+          id: integrationId, workspaceId: input.workspaceId, inboxId: inbox.id,
+          accountJid: input.accountJid, name: input.profile.displayName,
+          profilePictureUrl: input.profile.profilePictureUrl ?? null,
+          auth: encryptedAuth, lastError: null, lastConnectedAt: new Date(),
+        })
+        const [connection] = await tx.insert(connectionModel).values({
+          workspaceId: input.workspaceId, provider: integrationTypes.enum.whatsappWeb,
+          kind: "channel", channel: "whatsapp", inboxId: inbox.id,
+          sourceId: input.accountJid, displayName: input.profile.displayName,
+          status: "needs_reauth", statusReason: "token_revoked",
+        }).returning({ id: connectionModel.id })
+        await connectionStateService.transition({
+          connectionId: connection.id, event: "connect.completed", ownerId: input.ownerId, tx, quotaConsumption,
+        })
+        return { integrationId, inboxId: inbox.id }
+      }),
+      )
+    } catch (error) {
+      if (isUniqueViolationError(error, ACCOUNT_JID_UNIQUE_CONSTRAINT)) throw channelDuplicatedException()
+      throw error
+    }
+  }
+
+  /** Updates encrypted Baileys state; the stable row ID is also its AAD. */
+  async updateSession(input: { id: string; workspaceId: string; auth: unknown; profile?: WhatsappWebProfile }): Promise<void> {
+    const encryptedAuth = await encryptUtils.encryptObject(input.auth, input.id)
+    await db.transaction(async (tx) => {
+      const [row] = await tx.update(integrationWhatsappWebModel).set({
+        auth: encryptedAuth,
+        ...(input.profile?.displayName ? { name: input.profile.displayName } : {}),
+        ...(input.profile ? { profilePictureUrl: input.profile.profilePictureUrl ?? null } : {}),
+        lastError: null, lastConnectedAt: new Date(),
+      }).where(byIdInWorkspace(input)).returning({ inboxId: integrationWhatsappWebModel.inboxId, accountJid: integrationWhatsappWebModel.accountJid })
+      if (!row) throw notFoundException("WhatsApp Web account not found")
+      if (input.profile?.displayName) {
+        await tx.update(inboxModel).set({ name: input.profile.displayName })
+          .where(and(eq(inboxModel.id, row.inboxId), eq(inboxModel.workspaceId, input.workspaceId)))
+        await tx.update(connectionModel).set({ displayName: input.profile.displayName })
+          .where(and(eq(connectionModel.workspaceId, input.workspaceId), eq(connectionModel.provider, integrationTypes.enum.whatsappWeb), eq(connectionModel.sourceId, row.accountJid)))
+      }
+    })
+  }
+
+  async markError(input: { id: string; workspaceId: string; error: string }): Promise<void> {
+    const [row] = await db.update(integrationWhatsappWebModel).set({ lastError: input.error })
+      .where(byIdInWorkspace(input)).returning({ id: integrationWhatsappWebModel.id })
+    if (!row) throw notFoundException("WhatsApp Web account not found")
+  }
+
+  /** Deletes encrypted credentials and disconnects the inbox; connection history remains. */
+  async disconnect(input: { id: string; workspaceId: string; ownerId: string }): Promise<void> {
+    await db.transaction(async (tx) => {
+      const [row] = await tx.delete(integrationWhatsappWebModel).where(byIdInWorkspace(input))
+        .returning({ inboxId: integrationWhatsappWebModel.inboxId })
+      if (!row) throw notFoundException("WhatsApp Web account not found")
+      await connectionStateService.disconnectInbox({ inboxId: row.inboxId, workspaceId: input.workspaceId, ownerId: input.ownerId, tx })
+    })
+  }
+}
+
+export const integrationWhatsappWebService = new IntegrationWhatsappWebService()
