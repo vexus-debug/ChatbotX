@@ -8,7 +8,8 @@
     "@chatbotx.io/logger": "workspace:*",
     "@whiskeysockets/baileys": "catalog:",
     "zod": "catalog:",
-    "@chatbotx.io/sdk": "workspace:*"
+    "@chatbotx.io/sdk": "workspace:*",
+    "@chatbotx.io/worker-config": "workspace:*"
   },
   "devDependencies": {
     "@chatbotx.io/typescript-config": "workspace:*",
