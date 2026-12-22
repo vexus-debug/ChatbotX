@@ -22,7 +22,7 @@ export const whatsappWebIncomingPayloadSchema = z.object({
   timestampMs: z.number().int().nonnegative().nullable(),
   messageType: z.enum(["text", "image", "video", "audio", "document", "sticker", "unsupported"]),
   text: z.string(),
-  media: z.object({ mimetype: z.string().optional(), fileName: z.string().optional(), caption: z.string().optional() }).nullable(),
+  media: z.object({ mimetype: z.string().optional(), fileName: z.string().optional(), caption: z.string().optional(), fileLength: z.number().int().nonnegative().optional(), originPath: z.string().optional(), size: z.number().int().nonnegative().optional(), fileType: z.enum(["image", "video", "audio", "file"]).optional() }).nullable(),
 })
 
 const whatsappWebStatusPayloadSchema = z.object({
@@ -43,7 +43,15 @@ const receiveMessage = async ({ data }: { data: { payload: unknown } }) => {
     messageType: payload.fromSelf ? messageTypes.enum.outgoing : messageTypes.enum.incoming,
     contentType: contentTypes.enum.text,
     text,
-    attachments: [],
+    attachments: payload.media?.originPath && payload.media.fileType ? [{
+      sourceId: payload.messageId,
+      fileType: payload.media.fileType,
+      mimeType: payload.media.mimetype ?? "application/octet-stream",
+      originPath: payload.media.originPath,
+      size: payload.media.size ?? 0,
+      ...(payload.media.fileName ? { name: payload.media.fileName } : {}),
+      ...(payload.messageType === "image" ? { isPhotoMessage: true } : {}),
+    }] : [],
   }
   return {
     message,
