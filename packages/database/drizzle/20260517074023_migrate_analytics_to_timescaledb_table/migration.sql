@@ -1,4 +1,4 @@
--- DROP TABLE IF EXISTS "AnalyticsManifestStatus" CASCADE;
+-- DROP TABLE IF EXISTS "AnalyticsManifestStatus" CASCADE;--> statement-breakpoint
 -- DROP MATERIALIZED VIEW IF EXISTS analytics_contact_events_hourly CASCADE;--> statement-breakpoint
 -- DROP MATERIALIZED VIEW IF EXISTS analytics_bot_message_events_hourly CASCADE;--> statement-breakpoint
 -- DROP MATERIALIZED VIEW IF EXISTS analytics_conversation_events_hourly CASCADE;--> statement-breakpoint
@@ -110,12 +110,11 @@ CREATE INDEX "AnalyticsBotMessageEvent_occurredAt_retention_idx" ON "AnalyticsBo
 CREATE INDEX "AnalyticsContactEvent_occurredAt_retention_idx" ON "AnalyticsContactEvent" ("occurredAt");--> statement-breakpoint
 CREATE INDEX "AnalyticsConversationEvent_occurredAt_retention_idx" ON "AnalyticsConversationEvent" ("occurredAt");--> statement-breakpoint
 CREATE INDEX "AnalyticsMessageEvent_occurredAt_retention_idx" ON "AnalyticsMessageEvent" ("occurredAt");--> statement-breakpoint
---> statement-breakpoint
 CREATE TABLE analytics_hourly_rollup_state (
   id boolean PRIMARY KEY DEFAULT TRUE CHECK (id),
   refreshed_until timestamptz
 );--> statement-breakpoint
-INSERT INTO analytics_hourly_rollup_state (id, refreshed_until) VALUES (TRUE, NULL);
+INSERT INTO analytics_hourly_rollup_state (id, refreshed_until) VALUES (TRUE, NULL);--> statement-breakpoint
 
 CREATE TABLE analytics_contact_events_hourly_rollup (
   bucket timestamptz NOT NULL,
@@ -133,7 +132,7 @@ CREATE UNIQUE INDEX analytics_contact_events_hourly_rollup_key
   (bucket, "workspaceId", "eventType", channel, "senderType", country, source, "adminId")
   NULLS NOT DISTINCT;--> statement-breakpoint
 CREATE INDEX analytics_contact_events_hourly_rollup_workspace_bucket_idx
-  ON analytics_contact_events_hourly_rollup ("workspaceId", bucket);
+  ON analytics_contact_events_hourly_rollup ("workspaceId", bucket);--> statement-breakpoint
 
 CREATE TABLE analytics_bot_message_events_hourly_rollup (
   bucket timestamptz NOT NULL,
@@ -150,7 +149,7 @@ CREATE UNIQUE INDEX analytics_bot_message_events_hourly_rollup_key
   (bucket, "workspaceId", "hasResponse", "responseType", "routeType", result, "aiProvider")
   NULLS NOT DISTINCT;--> statement-breakpoint
 CREATE INDEX analytics_bot_message_events_hourly_rollup_workspace_bucket_idx
-  ON analytics_bot_message_events_hourly_rollup ("workspaceId", bucket);
+  ON analytics_bot_message_events_hourly_rollup ("workspaceId", bucket);--> statement-breakpoint
 
 CREATE TABLE analytics_conversation_events_hourly_rollup (
   bucket timestamptz NOT NULL,
@@ -164,7 +163,7 @@ CREATE UNIQUE INDEX analytics_conversation_events_hourly_rollup_key
   (bucket, "workspaceId", "eventType", "toAssignee")
   NULLS NOT DISTINCT;--> statement-breakpoint
 CREATE INDEX analytics_conversation_events_hourly_rollup_workspace_bucket_idx
-  ON analytics_conversation_events_hourly_rollup ("workspaceId", bucket);
+  ON analytics_conversation_events_hourly_rollup ("workspaceId", bucket);--> statement-breakpoint
 
 CREATE TABLE analytics_message_events_hourly_rollup (
   bucket timestamptz NOT NULL,
@@ -180,7 +179,7 @@ CREATE UNIQUE INDEX analytics_message_events_hourly_rollup_key
   (bucket, "workspaceId", "eventType", channel, "senderType", "adminId")
   NULLS NOT DISTINCT;--> statement-breakpoint
 CREATE INDEX analytics_message_events_hourly_rollup_workspace_bucket_idx
-  ON analytics_message_events_hourly_rollup ("workspaceId", bucket);
+  ON analytics_message_events_hourly_rollup ("workspaceId", bucket);--> statement-breakpoint
 
 CREATE VIEW analytics_contact_events_hourly AS
 SELECT bucket, "workspaceId", "eventType", channel, "senderType", country, source, "adminId", count
@@ -195,7 +194,7 @@ WHERE e."occurredAt" >= COALESCE(
   (SELECT refreshed_until FROM analytics_hourly_rollup_state WHERE id = TRUE),
   '-infinity'::timestamptz
 )
-GROUP BY 1, 2, 3, 4, 5, 6, 7, 8;
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8;--> statement-breakpoint
 
 CREATE VIEW analytics_bot_message_events_hourly AS
 SELECT bucket, "workspaceId", "hasResponse", "responseType", "routeType", result, "aiProvider", count
@@ -210,7 +209,7 @@ WHERE e."occurredAt" >= COALESCE(
   (SELECT refreshed_until FROM analytics_hourly_rollup_state WHERE id = TRUE),
   '-infinity'::timestamptz
 )
-GROUP BY 1, 2, 3, 4, 5, 6, 7;
+GROUP BY 1, 2, 3, 4, 5, 6, 7;--> statement-breakpoint
 
 CREATE VIEW analytics_conversation_events_hourly AS
 SELECT bucket, "workspaceId", "eventType", "toAssignee", count
@@ -224,7 +223,7 @@ WHERE e."occurredAt" >= COALESCE(
   (SELECT refreshed_until FROM analytics_hourly_rollup_state WHERE id = TRUE),
   '-infinity'::timestamptz
 )
-GROUP BY 1, 2, 3, 4;
+GROUP BY 1, 2, 3, 4;--> statement-breakpoint
 
 CREATE VIEW analytics_message_events_hourly AS
 SELECT bucket, "workspaceId", "eventType", channel, "senderType", "adminId", count
@@ -238,4 +237,4 @@ WHERE e."occurredAt" >= COALESCE(
   (SELECT refreshed_until FROM analytics_hourly_rollup_state WHERE id = TRUE),
   '-infinity'::timestamptz
 )
-GROUP BY 1, 2, 3, 4, 5, 6;
+GROUP BY 1, 2, 3, 4, 5, 6;--> statement-breakpoint
