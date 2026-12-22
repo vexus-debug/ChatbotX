@@ -103,242 +103,134 @@ ALTER TABLE "AnalyticsContactEvent" ADD CONSTRAINT "AnalyticsContactEvent_worksp
 ALTER TABLE "AnalyticsConversationEvent" ADD CONSTRAINT "AnalyticsConversationEvent_workspaceId_Workspace_id_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "AnalyticsMessageEvent" ADD CONSTRAINT "AnalyticsMessageEvent_workspaceId_Workspace_id_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE;
 --> statement-breakpoint
-CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE;
---> statement-breakpoint
--- Covering index for distinct-count queries on AnalyticsContactEvent
-CREATE INDEX "AnalyticsContactEvent_workspaceId_eventType_occurredAt_covering_idx"
-  ON "AnalyticsContactEvent" ("workspaceId", "eventType", "occurredAt" DESC)
-  INCLUDE ("contactId", "channel", "country", "source");
---> statement-breakpoint
--- AnalyticsContactEvent hypertable
-SELECT create_hypertable(
-  '"AnalyticsContactEvent"',
-  by_range('occurredAt', INTERVAL '30 days'),
-  if_not_exists => TRUE
+-- Native PostgreSQL hourly rollups. The worker refreshes the materialized
+-- seven-day window every five minutes; views below add the raw event tail after
+-- the last successful refresh to preserve real-time aggregate semantics.
+CREATE TABLE analytics_hourly_rollup_state (
+  id boolean PRIMARY KEY DEFAULT TRUE CHECK (id),
+  refreshed_until timestamptz
 );
---> statement-breakpoint
-ALTER TABLE "AnalyticsContactEvent" SET (
-  timescaledb.compress = TRUE,
-  timescaledb.compress_segmentby = '"workspaceId"',
-  timescaledb.compress_orderby = '"occurredAt" DESC'
+INSERT INTO analytics_hourly_rollup_state (id, refreshed_until) VALUES (TRUE, NULL);
+
+CREATE TABLE analytics_contact_events_hourly_rollup (
+  bucket timestamptz NOT NULL,
+  "workspaceId" bigint NOT NULL,
+  "eventType" "analyticsContactEventType" NOT NULL,
+  channel text,
+  "senderType" "analyticsContactSenderType",
+  country text,
+  source text,
+  "adminId" bigint,
+  count bigint NOT NULL
 );
---> statement-breakpoint
-SELECT add_compression_policy('"AnalyticsContactEvent"', INTERVAL '30 days', if_not_exists => TRUE);
---> statement-breakpoint
-SELECT add_retention_policy('"AnalyticsContactEvent"', INTERVAL '10 years', if_not_exists => TRUE);
---> statement-breakpoint
--- AnalyticsBotMessageEvent hypertable
-SELECT create_hypertable(
-  '"AnalyticsBotMessageEvent"',
-  by_range('occurredAt', INTERVAL '30 days'),
-  if_not_exists => TRUE
+CREATE UNIQUE INDEX analytics_contact_events_hourly_rollup_key
+  ON analytics_contact_events_hourly_rollup
+  (bucket, "workspaceId", "eventType", channel, "senderType", country, source, "adminId")
+  NULLS NOT DISTINCT;
+CREATE INDEX analytics_contact_events_hourly_rollup_workspace_bucket_idx
+  ON analytics_contact_events_hourly_rollup ("workspaceId", bucket);
+
+CREATE TABLE analytics_bot_message_events_hourly_rollup (
+  bucket timestamptz NOT NULL,
+  "workspaceId" bigint NOT NULL,
+  "hasResponse" boolean NOT NULL,
+  "responseType" "analyticsBotResponseType",
+  "routeType" "analyticsBotRouteType",
+  result "analyticsBotResult",
+  "aiProvider" text,
+  count bigint NOT NULL
 );
---> statement-breakpoint
-ALTER TABLE "AnalyticsBotMessageEvent" SET (
-  timescaledb.compress = TRUE,
-  timescaledb.compress_segmentby = '"workspaceId"',
-  timescaledb.compress_orderby = '"occurredAt" DESC'
+CREATE UNIQUE INDEX analytics_bot_message_events_hourly_rollup_key
+  ON analytics_bot_message_events_hourly_rollup
+  (bucket, "workspaceId", "hasResponse", "responseType", "routeType", result, "aiProvider")
+  NULLS NOT DISTINCT;
+CREATE INDEX analytics_bot_message_events_hourly_rollup_workspace_bucket_idx
+  ON analytics_bot_message_events_hourly_rollup ("workspaceId", bucket);
+
+CREATE TABLE analytics_conversation_events_hourly_rollup (
+  bucket timestamptz NOT NULL,
+  "workspaceId" bigint NOT NULL,
+  "eventType" "analyticsConversationEventType" NOT NULL,
+  "toAssignee" bigint,
+  count bigint NOT NULL
 );
---> statement-breakpoint
-SELECT add_compression_policy('"AnalyticsBotMessageEvent"', INTERVAL '30 days', if_not_exists => TRUE);
---> statement-breakpoint
-SELECT add_retention_policy('"AnalyticsBotMessageEvent"', INTERVAL '10 years', if_not_exists => TRUE);
---> statement-breakpoint
--- AnalyticsConversationEvent hypertable
-SELECT create_hypertable(
-  '"AnalyticsConversationEvent"',
-  by_range('occurredAt', INTERVAL '30 days'),
-  if_not_exists => TRUE
+CREATE UNIQUE INDEX analytics_conversation_events_hourly_rollup_key
+  ON analytics_conversation_events_hourly_rollup
+  (bucket, "workspaceId", "eventType", "toAssignee")
+  NULLS NOT DISTINCT;
+CREATE INDEX analytics_conversation_events_hourly_rollup_workspace_bucket_idx
+  ON analytics_conversation_events_hourly_rollup ("workspaceId", bucket);
+
+CREATE TABLE analytics_message_events_hourly_rollup (
+  bucket timestamptz NOT NULL,
+  "workspaceId" bigint NOT NULL,
+  "eventType" "analyticsMessageEventType" NOT NULL,
+  channel text,
+  "senderType" "analyticsContactSenderType",
+  "adminId" bigint,
+  count bigint NOT NULL
 );
---> statement-breakpoint
-ALTER TABLE "AnalyticsConversationEvent" SET (
-  timescaledb.compress = TRUE,
-  timescaledb.compress_segmentby = '"workspaceId"',
-  timescaledb.compress_orderby = '"occurredAt" DESC'
-);
---> statement-breakpoint
-SELECT add_compression_policy('"AnalyticsConversationEvent"', INTERVAL '30 days', if_not_exists => TRUE);
---> statement-breakpoint
-SELECT add_retention_policy('"AnalyticsConversationEvent"', INTERVAL '10 years', if_not_exists => TRUE);
---> statement-breakpoint
--- AnalyticsMessageEvent hypertable
-SELECT create_hypertable(
-  '"AnalyticsMessageEvent"',
-  by_range('occurredAt', INTERVAL '30 days'),
-  if_not_exists => TRUE
-);
---> statement-breakpoint
-ALTER TABLE "AnalyticsMessageEvent" SET (
-  timescaledb.compress = TRUE,
-  timescaledb.compress_segmentby = '"workspaceId"',
-  timescaledb.compress_orderby = '"occurredAt" DESC'
-);
---> statement-breakpoint
-SELECT add_compression_policy('"AnalyticsMessageEvent"', INTERVAL '30 days', if_not_exists => TRUE);
---> statement-breakpoint
-SELECT add_retention_policy('"AnalyticsMessageEvent"', INTERVAL '10 years', if_not_exists => TRUE);
---> statement-breakpoint
--- Continuous aggregate: contact events per hour
-CREATE MATERIALIZED VIEW analytics_contact_events_hourly
-  WITH (timescaledb.continuous) AS
+CREATE UNIQUE INDEX analytics_message_events_hourly_rollup_key
+  ON analytics_message_events_hourly_rollup
+  (bucket, "workspaceId", "eventType", channel, "senderType", "adminId")
+  NULLS NOT DISTINCT;
+CREATE INDEX analytics_message_events_hourly_rollup_workspace_bucket_idx
+  ON analytics_message_events_hourly_rollup ("workspaceId", bucket);
+
+CREATE VIEW analytics_contact_events_hourly AS
+SELECT bucket, "workspaceId", "eventType", channel, "senderType", country, source, "adminId", count
+FROM analytics_contact_events_hourly_rollup
+UNION ALL
 SELECT
-  time_bucket('1 hour', "occurredAt") AS bucket,
-  "workspaceId",
-  "eventType",
-  "channel",
-  "senderType",
-  "country",
-  "source",
-  "adminId",
-  COUNT(*)                            AS count
-FROM "AnalyticsContactEvent"
-GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-WITH NO DATA;
---> statement-breakpoint
-SELECT add_continuous_aggregate_policy(
-  'analytics_contact_events_hourly',
-  start_offset      => INTERVAL '7 days',
-  end_offset        => INTERVAL '1 minute',
-  schedule_interval => INTERVAL '5 minutes',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
-ALTER MATERIALIZED VIEW analytics_contact_events_hourly
-  SET (timescaledb.materialized_only = FALSE);
---> statement-breakpoint
-ALTER MATERIALIZED VIEW analytics_contact_events_hourly
-  SET (timescaledb.compress = TRUE);
---> statement-breakpoint
-SELECT add_compression_policy(
-  'analytics_contact_events_hourly',
-  compress_after    => INTERVAL '30 days',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
-SELECT add_retention_policy(
-  'analytics_contact_events_hourly',
-  drop_after        => INTERVAL '3 years',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
--- Continuous aggregate: bot message events per hour
-CREATE MATERIALIZED VIEW analytics_bot_message_events_hourly
-  WITH (timescaledb.continuous) AS
+  date_bin('1 hour', e."occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00'),
+  e."workspaceId", e."eventType", e.channel, e."senderType", e.country, e.source, e."adminId",
+  COUNT(*)::bigint
+FROM "AnalyticsContactEvent" e
+WHERE e."occurredAt" >= COALESCE(
+  (SELECT refreshed_until FROM analytics_hourly_rollup_state WHERE id = TRUE),
+  '-infinity'::timestamptz
+)
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8;
+
+CREATE VIEW analytics_bot_message_events_hourly AS
+SELECT bucket, "workspaceId", "hasResponse", "responseType", "routeType", result, "aiProvider", count
+FROM analytics_bot_message_events_hourly_rollup
+UNION ALL
 SELECT
-  time_bucket('1 hour', "occurredAt") AS bucket,
-  "workspaceId",
-  "hasResponse",
-  "responseType",
-  "routeType",
-  "result",
-  "aiProvider",
-  COUNT(*)                            AS count
-FROM "AnalyticsBotMessageEvent"
-GROUP BY 1, 2, 3, 4, 5, 6, 7
-WITH NO DATA;
---> statement-breakpoint
-SELECT add_continuous_aggregate_policy(
-  'analytics_bot_message_events_hourly',
-  start_offset      => INTERVAL '7 days',
-  end_offset        => INTERVAL '1 minute',
-  schedule_interval => INTERVAL '5 minutes',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
-ALTER MATERIALIZED VIEW analytics_bot_message_events_hourly
-  SET (timescaledb.materialized_only = FALSE);
---> statement-breakpoint
-ALTER MATERIALIZED VIEW analytics_bot_message_events_hourly
-  SET (timescaledb.compress = TRUE);
---> statement-breakpoint
-SELECT add_compression_policy(
-  'analytics_bot_message_events_hourly',
-  compress_after    => INTERVAL '30 days',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
-SELECT add_retention_policy(
-  'analytics_bot_message_events_hourly',
-  drop_after        => INTERVAL '3 years',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
--- Continuous aggregate: conversation events per hour
-CREATE MATERIALIZED VIEW analytics_conversation_events_hourly
-  WITH (timescaledb.continuous) AS
+  date_bin('1 hour', e."occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00'),
+  e."workspaceId", e."hasResponse", e."responseType", e."routeType", e.result, e."aiProvider",
+  COUNT(*)::bigint
+FROM "AnalyticsBotMessageEvent" e
+WHERE e."occurredAt" >= COALESCE(
+  (SELECT refreshed_until FROM analytics_hourly_rollup_state WHERE id = TRUE),
+  '-infinity'::timestamptz
+)
+GROUP BY 1, 2, 3, 4, 5, 6, 7;
+
+CREATE VIEW analytics_conversation_events_hourly AS
+SELECT bucket, "workspaceId", "eventType", "toAssignee", count
+FROM analytics_conversation_events_hourly_rollup
+UNION ALL
 SELECT
-  time_bucket('1 hour', "occurredAt") AS bucket,
-  "workspaceId",
-  "eventType",
-  "toAssignee",
-  COUNT(*)                            AS count
-FROM "AnalyticsConversationEvent"
-GROUP BY 1, 2, 3, 4
-WITH NO DATA;
---> statement-breakpoint
-SELECT add_continuous_aggregate_policy(
-  'analytics_conversation_events_hourly',
-  start_offset      => INTERVAL '7 days',
-  end_offset        => INTERVAL '1 minute',
-  schedule_interval => INTERVAL '5 minutes',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
-ALTER MATERIALIZED VIEW analytics_conversation_events_hourly
-  SET (timescaledb.materialized_only = FALSE);
---> statement-breakpoint
-ALTER MATERIALIZED VIEW analytics_conversation_events_hourly
-  SET (timescaledb.compress = TRUE);
---> statement-breakpoint
-SELECT add_compression_policy(
-  'analytics_conversation_events_hourly',
-  compress_after    => INTERVAL '30 days',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
-SELECT add_retention_policy(
-  'analytics_conversation_events_hourly',
-  drop_after        => INTERVAL '3 years',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
--- Continuous aggregate: message events per hour
-CREATE MATERIALIZED VIEW analytics_message_events_hourly
-  WITH (timescaledb.continuous) AS
+  date_bin('1 hour', e."occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00'),
+  e."workspaceId", e."eventType", e."toAssignee", COUNT(*)::bigint
+FROM "AnalyticsConversationEvent" e
+WHERE e."occurredAt" >= COALESCE(
+  (SELECT refreshed_until FROM analytics_hourly_rollup_state WHERE id = TRUE),
+  '-infinity'::timestamptz
+)
+GROUP BY 1, 2, 3, 4;
+
+CREATE VIEW analytics_message_events_hourly AS
+SELECT bucket, "workspaceId", "eventType", channel, "senderType", "adminId", count
+FROM analytics_message_events_hourly_rollup
+UNION ALL
 SELECT
-  time_bucket('1 hour', "occurredAt") AS bucket,
-  "workspaceId",
-  "eventType",
-  "channel",
-  "senderType",
-  "adminId",
-  COUNT(*)                            AS count
-FROM "AnalyticsMessageEvent"
-GROUP BY 1, 2, 3, 4, 5, 6
-WITH NO DATA;
---> statement-breakpoint
-SELECT add_continuous_aggregate_policy(
-  'analytics_message_events_hourly',
-  start_offset      => INTERVAL '7 days',
-  end_offset        => INTERVAL '1 minute',
-  schedule_interval => INTERVAL '5 minutes',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
-ALTER MATERIALIZED VIEW analytics_message_events_hourly
-  SET (timescaledb.materialized_only = FALSE);
---> statement-breakpoint
-ALTER MATERIALIZED VIEW analytics_message_events_hourly
-  SET (timescaledb.compress = TRUE);
---> statement-breakpoint
-SELECT add_compression_policy(
-  'analytics_message_events_hourly',
-  compress_after    => INTERVAL '30 days',
-  if_not_exists     => TRUE
-);
---> statement-breakpoint
-SELECT add_retention_policy(
-  'analytics_message_events_hourly',
-  drop_after        => INTERVAL '10 years',
-  if_not_exists     => TRUE
-);
+  date_bin('1 hour', e."occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00'),
+  e."workspaceId", e."eventType", e.channel, e."senderType", e."adminId", COUNT(*)::bigint
+FROM "AnalyticsMessageEvent" e
+WHERE e."occurredAt" >= COALESCE(
+  (SELECT refreshed_until FROM analytics_hourly_rollup_state WHERE id = TRUE),
+  '-infinity'::timestamptz
+)
+GROUP BY 1, 2, 3, 4, 5, 6;
