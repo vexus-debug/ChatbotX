@@ -8,7 +8,7 @@ import { analyticsConversationEventModel } from "@chatbotx.io/database/schema"
 import type { EventBusMessageMetadata } from "@chatbotx.io/flow-config"
 import { createId } from "@chatbotx.io/utils"
 import { buildEventFilter } from "../../lib/event-filter"
-import { shouldUseCagg } from "../../lib/time-series"
+import { shouldUseHourlyRollup } from "../../lib/time-series"
 import type {
   ConversationArchivedStats,
   ConversationAssignedByAdminStats,
@@ -68,7 +68,7 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to, timezone } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -124,7 +124,7 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to, timezone } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -170,7 +170,7 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to, timezone } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -216,7 +216,7 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to, timezone } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -262,7 +262,7 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to } = props
     const eventFilter = buildEventFilter(props)
 
-    const statsQuery = shouldUseCagg(props)
+    const statsQuery = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             "toAssignee",
