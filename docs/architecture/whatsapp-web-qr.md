@@ -45,4 +45,11 @@ No live database migration or deployment is part of this implementation branch. 
 - Direct-chat inbound media is downloaded through Baileys and stored in the existing channel-media object-storage prefix (`public/whatsappWeb/<workspace>/<integration>/<date>`). The queue receives only attachment metadata and the stored object path, never the media bytes. Inbound media is capped at 25 MiB; oversized files are rejected instead of being silently truncated.
 - Workspace Super Admins can pause/resume WhatsApp Web session processing and configure a daily start/end window plus an IANA timezone from the WhatsApp Web settings page. Paused/out-of-window sessions are closed by the supervisor and restored automatically when the window opens. Outbound sends are also gated, so an already-open socket cannot bypass the pause/window.
 - These controls pause the WhatsApp Web sockets, not the entire Vercel Daemon process. Other worker queues continue running. Queue-wide daemon scale-to-zero remains a separate Vercel operational action.
-- WhatsApp-specific marketing/automation consent has not been conflated with the existing SMS opt-in field. A dedicated WhatsApp consent record and capture/revocation workflow remain required before treating this channel as consent-managed for proactive campaigns.
+- WhatsApp Web consent is stored separately from SMS and Meta WhatsApp preferences. Existing contacts default to opted out; workspace API clients can explicitly grant or revoke consent, and the worker rechecks it immediately before dispatch.
+
+
+## WhatsApp Web contact consent
+
+WhatsApp Web messaging consent is stored independently from SMS and Meta WhatsApp preferences. Existing contacts and newly created contacts default to opted out. The worker re-reads this value immediately before dispatch and fails closed when consent is absent, so queued messages cannot bypass a later revocation.
+
+Workspace-token clients can grant or revoke consent through `PATCH /v1/contacts/{identifier}` using `whatsappWebOptIn: "true"` or `whatsappWebOptIn: "false"`. The consent writer records the timestamp, source and an audit log entry; generic contact updates cannot write these fields. Do not infer WhatsApp Web permission from an SMS opt-in, a Meta WhatsApp opt-in, an imported phone number, or an existing conversation.
