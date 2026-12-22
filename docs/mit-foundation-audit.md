@@ -83,3 +83,33 @@ No replacement schema barrel is being published yet. A barrel that omits the dir
 6. Run database package type checks, schema drift checks and relevant unit tests after the dependency graph is clean.
 
 Phase 1B is **in progress**. The audit found concrete transitive commercial dependencies, but the actual replacement has not been implemented yet. No database migrations, live data changes, deployment or merge were performed.
+
+
+### Core-schema coupling discovered in Phase 1B continuation
+
+The direct imports were inspected in full. The dependency is deeper than a few optional admin relations:
+
+- `User.tenantId` is non-null, defaults to `ROOT_TENANT_ID`, references the restricted `Tenant` model, and participates in the unique email key `(email, tenantId)`.
+- `Workspace.tenantId` is non-null, defaults to the root tenant, references `Tenant`, and is indexed. The source comments describe it as an owner-derived tenant stamp used for tenant-wide workspace lookup.
+- `Template.tenantId` is non-null and references `Tenant`; the template's workspace reference is also required. Template creation/install logic therefore needs to be included in the eventual isolation review.
+- `packages/database/src/relations/user.ts` imports the complete schema barrel and defines tenant, owned-tenant, platform-admin and audit-log relations. Removing only the tenant relation will not make this file safe while the barrel still exports restricted models.
+- `packages/database/src/types.ts` exports inferred types for the restricted tenant, quota, license, platform-admin and tenant-help/template models.
+- The restricted tenant model itself also refers back to the user model for reseller ownership, so the current schema contains a circular User↔Tenant relationship.
+
+This means tenant isolation is embedded in core identity, workspace and template data, not confined to a removable super-admin screen. Simply deleting `tenantId`, changing defaults, or replacing the import with a differently named copy would risk breaking user uniqueness, workspace scoping, template publication/installation and data isolation. None of those changes should be made without a complete migration and query-authorization inventory.
+
+### Replacement boundary (fresh design required)
+
+The MIT baseline needs an independently designed, minimal ownership boundary that supports the product's required account/workspace model without importing or translating the restricted Tenant implementation. Before writing it, the implementation must map:
+
+1. User sign-up, login, email uniqueness, account linking and account deletion.
+2. Workspace creation, ownership transfer, workspace membership and all workspace-scoped queries.
+3. Template creation, publication, sharing, installation and cross-workspace access.
+4. Every service/API/job/webhook that resolves a tenant, reseller, sub-account, platform admin, license or quota.
+5. Database migrations and existing-data mapping for the root tenant and any non-root tenant records.
+
+The independent design must state its isolation invariant explicitly (for example, every workspace belongs to one owner/account boundary and every read/write is authorized through workspace membership), then prove that invariant across API, worker and realtime entry points. A new generic organization/account model may be appropriate, but its shape must be decided from the above use cases rather than copied from the restricted schema.
+
+### Phase 1B continuation outcome
+
+The three schema imports and their actual columns/constraints are now confirmed. The MIT-only boundary remains blocked by core-schema coupling. No schema or runtime code was changed in this continuation because a speculative replacement would risk data isolation and existing product behaviour. The next safe implementation unit is a full import/consumer map for User, Workspace and Template tenant fields, followed by a newly authored model and migration plan. No live database, deployment or merge was touched.
