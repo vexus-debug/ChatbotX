@@ -1,5 +1,5 @@
-import { and, db, eq, isUniqueViolationError } from "@chatbotx.io/database/client"
-import { integrationTypes } from "@chatbotx.io/database/partials"
+import { and, db, eq, inArray, isUniqueViolationError } from "@chatbotx.io/database/client"
+import { ACTIVE_CONNECTION_STATUSES, integrationTypes } from "@chatbotx.io/database/partials"
 import { connectionModel, inboxModel, integrationWhatsappWebModel } from "@chatbotx.io/database/schema"
 import type { IntegrationWhatsappWebModel } from "@chatbotx.io/database/types"
 import type { EncryptedData } from "@chatbotx.io/encryption"
@@ -45,6 +45,41 @@ class IntegrationWhatsappWebService extends BaseService {
     const row = (await this.listByWorkspace({ workspaceId: input.workspaceId })).find((item) => item.id === input.id)
     if (!row) throw notFoundException("WhatsApp Web account not found")
     return row
+  }
+
+  /** Active accounts for the worker's lease-based socket supervisor. */
+  async listListenTargets(input: { limit: number }): Promise<Array<Pick<IntegrationWhatsappWebModel, "id" | "workspaceId" | "inboxId" | "accountJid">>> {
+    return await db.select({
+      id: integrationWhatsappWebModel.id,
+      workspaceId: integrationWhatsappWebModel.workspaceId,
+      inboxId: integrationWhatsappWebModel.inboxId,
+      accountJid: integrationWhatsappWebModel.accountJid,
+    }).from(integrationWhatsappWebModel).innerJoin(connectionModel, and(
+      eq(connectionModel.workspaceId, integrationWhatsappWebModel.workspaceId),
+      eq(connectionModel.provider, integrationTypes.enum.whatsappWeb),
+      eq(connectionModel.sourceId, integrationWhatsappWebModel.accountJid),
+      inArray(connectionModel.status, [...ACTIVE_CONNECTION_STATUSES]),
+    )).orderBy(integrationWhatsappWebModel.id).limit(input.limit)
+  }
+
+  /** A logged-out Baileys session must leave the active set until the user scans a new QR code. */
+  async markLoggedOut(input: { id: string; workspaceId: string; ownerId: string }): Promise<void> {
+    const [row] = await db.select({ connectionId: connectionModel.id })
+      .from(integrationWhatsappWebModel).innerJoin(connectionModel, and(
+        eq(connectionModel.workspaceId, integrationWhatsappWebModel.workspaceId),
+        eq(connectionModel.provider, integrationTypes.enum.whatsappWeb),
+        eq(connectionModel.sourceId, integrationWhatsappWebModel.accountJid),
+      )).where(byIdInWorkspace(input)).limit(1)
+    await db.update(integrationWhatsappWebModel).set({ lastError: "WhatsApp session logged out; scan a new QR code" })
+      .where(byIdInWorkspace(input))
+    if (row) await connectionStateService.transition({
+      connectionId: row.connectionId, event: "auth.revoked", reason: "token_revoked", ownerId: input.ownerId,
+    })
+  }
+
+  async markSocketError(input: { id: string; workspaceId: string; error: string }): Promise<void> {
+    await db.update(integrationWhatsappWebModel).set({ lastError: input.error.slice(0, 500) })
+      .where(byIdInWorkspace(input))
   }
 
   /** Worker-only lookup. The returned auth blob remains encrypted. */
