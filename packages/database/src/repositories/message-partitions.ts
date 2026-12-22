@@ -112,11 +112,9 @@ async function createMonthlyPartition(
 }
 
 /**
- * Maintains Message, Attachment and ConversionEvent monthly partitions in UTC.
- * It creates the current month plus three future months and heals every month
- * represented in each DEFAULT partition. ConversionEvent additionally retains
- * complete monthly partitions for at least 13 months, matching its former
- * whole-chunk Timescale retention behavior.
+ * Drops only complete ConversionEvent month partitions whose upper bound is
+ * older than the 13-month boundary. This mirrors whole-chunk retention: the
+ * oldest retained month can therefore extend slightly beyond 13 months.
  */
 async function dropExpiredConversionPartitions(currentMonth: Date): Promise<number> {
   const retentionBoundary = addUtcMonths(currentMonth, -13)
@@ -126,11 +124,47 @@ async function dropExpiredConversionPartitions(currentMonth: Date): Promise<numb
     JOIN pg_class child ON child.oid = i.inhrelid
     JOIN pg_class parent_table ON parent_table.oid = i.inhparent
     WHERE parent_table.relname = 'ConversionEvent'
-      AND child.relname ~ '^ConversionEvent_[0-9]{4}_[0-9]{2}
+      AND child.relname ~ '^ConversionEvent_[0-9]{4}_[0-9]{2}$'
+    ORDER BY child.relname
+  `)
+  let dropped = 0
+  for (const row of result.rows) {
+    const match = /^ConversionEvent_(\d{4})_(\d{2})$/.exec(row.name)
+    if (!match) continue
+    const month = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1))
+    if (addUtcMonths(month, 1).getTime() > retentionBoundary.getTime()) continue
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config('lock_timeout', ${CREATE_LOCK_TIMEOUT}, true)`,
+      )
+      await tx.execute(sql`DROP TABLE ${sql.identifier(row.name)}`)
+    })
+    dropped++
+  }
+  return dropped
+}
+
+/**
+ * Maintains Message, Attachment and ConversionEvent monthly partitions in UTC.
+ * It creates the current month plus three future months and heals every month
+ * represented in each DEFAULT partition. ConversionEvent additionally retains
+ * complete monthly partitions for at least 13 months.
+ */
+export async function maintainMessageAttachmentPartitions(): Promise<{
+  created: number
+  movedRows: number
+  droppedExpiredPartitions: number
+}> {
+  const currentMonth = monthStartUtc(new Date())
+  let created = 0
+  let movedRows = 0
 
   for (const table of TABLES) {
     const months = new Map<number, Date>()
-    for (const month of await listDefaultMonths(table.defaultPartition, table.timestampColumn)) {
+    for (const month of await listDefaultMonths(
+      table.defaultPartition,
+      table.timestampColumn,
+    )) {
       months.set(month.getTime(), monthStartUtc(month))
     }
     for (let offset = 0; offset <= PARTITIONS_AHEAD; offset++) {
@@ -153,61 +187,7 @@ async function dropExpiredConversionPartitions(currentMonth: Date): Promise<numb
     }
   }
 
-  const droppedExpiredPartitions = await dropExpiredConversionPartitions(currentMonth)
+  const droppedExpiredPartitions =
+    await dropExpiredConversionPartitions(currentMonth)
   return { created, movedRows, droppedExpiredPartitions }
-}
-
-    ORDER BY child.relname
-  `)
-  let dropped = 0
-  for (const row of result.rows) {
-    const match = /^ConversionEvent_(\\d{4})_(\\d{2})$/.exec(row.name)
-    if (!match) continue
-    const month = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1))
-    if (addUtcMonths(month, 1).getTime() > retentionBoundary.getTime()) continue
-    await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT set_config('lock_timeout', ${CREATE_LOCK_TIMEOUT}, true)`,
-      )
-      await tx.execute(sql`DROP TABLE ${sql.identifier(row.name)}`)
-    })
-    dropped++
-  }
-  return dropped
-}
-
-export async function maintainMessageAttachmentPartitions(): Promise<{
-  created: number
-  movedRows: number
-  droppedExpiredPartitions: number
-}> {
-  const currentMonth = monthStartUtc(new Date())
-  let created = 0
-  let movedRows = 0
-
-  for (const table of TABLES) {
-    const months = new Map<number, Date>()
-    for (const month of await listDefaultMonths(table.defaultPartition)) {
-      months.set(month.getTime(), monthStartUtc(month))
-    }
-    for (let offset = 0; offset <= PARTITIONS_AHEAD; offset++) {
-      const month = addUtcMonths(currentMonth, offset)
-      months.set(month.getTime(), month)
-    }
-
-    const orderedMonths = [...months.values()].sort(
-      (a, b) => a.getTime() - b.getTime(),
-    )
-    for (const month of orderedMonths) {
-      const result = await createMonthlyPartition(
-        table.parent,
-        table.defaultPartition,
-        month,
-      )
-      if (result.created) created++
-      movedRows += result.movedRows
-    }
-  }
-
-  return { created, movedRows }
 }
