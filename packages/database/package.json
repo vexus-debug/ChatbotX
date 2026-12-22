@@ -97,7 +97,6 @@
     "./repositories/sequence-dispatch": "./src/repositories/sequence-dispatch/index.ts",
     "./schema": "./src/schema/index.ts",
     "./types": "./src/types.ts",
-    "./utils": "./src/utils.ts",
-    "./schema/mit": "./src/schema/mit.ts"
+    "./utils": "./src/utils.ts"
   }
 }
