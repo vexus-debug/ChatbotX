@@ -53,6 +53,7 @@ ALTER TABLE "Conversation" ADD COLUMN "awaitingHumanReplySince" timestamp(6) wit
 ALTER TABLE "Conversation" ADD COLUMN "awaitingHumanReplyClosedAt" timestamp(6) with time zone;--> statement-breakpoint
 ALTER TABLE "Conversation" ADD COLUMN "assignedUserAt" timestamp(6) with time zone;--> statement-breakpoint
 CREATE INDEX "AnalyticsAgentResponseEvent_workspaceId_occurredAt_idx" ON "AnalyticsAgentResponseEvent" ("workspaceId","occurredAt");--> statement-breakpoint
+CREATE INDEX "AnalyticsAgentResponseEvent_occurredAt_retention_idx" ON "AnalyticsAgentResponseEvent" ("occurredAt");--> statement-breakpoint
 CREATE INDEX "WorkingHours_workspaceId_idx" ON "WorkingHours" ("workspaceId");--> statement-breakpoint
 CREATE INDEX "WorkingHoursInterval_workingHoursId_idx" ON "WorkingHoursInterval" ("workingHoursId");--> statement-breakpoint
 CREATE INDEX "WorkingHoursMember_workingHoursId_idx" ON "WorkingHoursMember" ("workingHoursId");--> statement-breakpoint
