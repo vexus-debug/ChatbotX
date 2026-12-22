@@ -27,6 +27,11 @@ export const router = {
       default: m.zaloPersonalAPI,
     })),
   ),
+  whatsappWebAPI: lazy(() =>
+    import("@/features/integration-whatsapp-web/api").then((m) => ({
+      default: m.whatsappWebAPI,
+    })),
+  ),
   appointmentCalendarsAPI: lazy(() =>
     import("@/features/appointment-calendars/api").then((m) => ({
       default: m.appointmentCalendarsAPI,
