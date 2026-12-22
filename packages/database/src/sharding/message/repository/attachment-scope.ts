@@ -21,11 +21,11 @@ export const ATTACHMENT_CREATED_AT_MARGIN_MS = 60_000
 /**
  * The one predicate that selects the attachments of a set of messages, shared
  * by the rows query and the counts query. `Attachment` is a hypertable chunked
- * by its own `createdAt` and compressed per (workspaceId, conversationId), so
- * the lower `createdAt` bound lets the planner skip old chunks and the two
- * scope keys let it filter compressed batches. The scope is also the tenant
- * boundary: an attachment carrying another workspace's message id never matches.
- * The (messageId, messageCreatedAt) pairs stay the match.
+ * by its own `createdAt`. The lower `createdAt` bound enables PostgreSQL
+ * partition pruning for older months, while workspace and conversation scope
+ * preserve the tenant boundary. An attachment carrying another workspace's
+ * message id never matches. The (messageId, messageCreatedAt) pairs stay the
+ * parent-message match.
  */
 export const attachmentsOfMessagesWhere = (
   messages: AttachmentParent[],
