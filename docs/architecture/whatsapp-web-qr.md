@@ -4,7 +4,7 @@
 
 Add WhatsApp Web as a distinct integration provider (`whatsappWeb`) that maps to the existing `whatsapp` inbox channel. Do not replace or overload the existing Meta Cloud API `whatsapp` integration row or its OAuth credentials. This preserves current Meta Cloud API behavior while allowing the QR-based transport to be implemented and selected explicitly.
 
-The implementation uses the MIT-licensed `@whiskeysockets/baileys` package, pinned to a reviewed stable release. It is an unofficial WhatsApp Web client, not a Meta-supported API. Product messaging must not claim it is ban-proof or officially endorsed; enforce opt-in, rate limits, abuse controls and user-visible disconnect/reconnect behavior.
+The implementation uses the MIT-licensed `@whiskeysockets/baileys` package, pinned to a reviewed stable release. It is an unofficial WhatsApp Web client, not a Meta-supported API. Product messaging must not claim it is ban-proof or officially endorsed. The worker applies a configurable per-account send interval and refuses sends to contacts marked blocked, but this is not a substitute for WhatsApp-specific consent capture, provider policy compliance or broader abuse controls.
 
 ## Existing architecture to reuse
 
@@ -34,7 +34,7 @@ Use these patterns rather than creating a second queue, session protocol or conn
 - 4A: integration/provider identity, encrypted Baileys auth-state store, QR login lifecycle and tests.
 - 4B: dedicated database model, business service, connection/session APIs and workspace-authorized QR UI.
 - 4C: worker socket supervisor, durable inbound message ingestion, outbound send adapter and reconnect handling.
-- 4D: media support, status mapping, opt-out/rate limits and end-to-end account tests.
+- 4D: delivery/read/failure status mapping and cross-worker account pacing are implemented. Media download/storage, WhatsApp-specific consent capture, and real-account end-to-end tests remain release gates; text-only outbound is explicit and inbound media is represented as a message-type placeholder until attachment storage is implemented.
 - 4E: worker operating-hours control and graceful Vercel Daemon pause/resume integration.
 
 No live database migration or deployment is part of this implementation branch. Migrations are authored and reviewed but only applied after explicit authorization.
