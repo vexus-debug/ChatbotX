@@ -46,7 +46,12 @@ const receiveMessage = async ({ data }: { data: { payload: unknown } }) => {
 
 const config: IntegrationDefinition<WhatsappWebConfig, WhatsappWebChannelAuth> = {
   name: "whatsappWeb",
-  channels: { channel: { message: { receiveMessage } } },
+  channels: { channel: { message: {
+    receiveMessage,
+    sendMessage: async () => { throw new SdkException("WhatsApp Web outbound messaging is not implemented yet") },
+    sendFlowStep: async () => { throw new SdkException("WhatsApp Web flow sending is not implemented yet") },
+  } } },
+  actions: {},
   connection: {
     kind: "channel",
     strategy: "self_serve",
@@ -56,6 +61,7 @@ const config: IntegrationDefinition<WhatsappWebConfig, WhatsappWebChannelAuth> =
     verify: async () => { throw new SdkException("WhatsApp Web sessions are verified by the worker socket supervisor") },
   },
   handleRequest: () => { throw new SdkException("WhatsApp Web accounts do not use webhooks") },
+  disconnect: async () => {},
 }
 
 export const integration = new Integration<IntegrationDefinition<WhatsappWebConfig, WhatsappWebChannelAuth>>(config)
