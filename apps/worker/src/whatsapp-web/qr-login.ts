@@ -4,7 +4,7 @@ import {
   whatsappWebQrSessionStore,
   workspaceMemberService,
 } from "@chatbotx.io/business"
-import { createWhatsappWebAuthState, runWhatsappWebQrLogin } from "@chatbotx.io/integration-whatsapp-web/runtime"
+import { createWhatsappWebAuthState, runWhatsappWebQrLogin, WhatsappWebQrLoginError } from "@chatbotx.io/integration-whatsapp-web/runtime"
 import { DelayedError, type Job } from "bullmq"
 import { normalizeError } from "universal-error-normalizer"
 import { logger } from "../lib/logger"
@@ -75,7 +75,11 @@ export const processWhatsappWebQrLogin = async (sessionId: string): Promise<void
     activeSockets.set(connected.integrationId, { stop: result.stop })
     logger.info({ workspaceId: session.workspaceId, integrationId: connected.integrationId }, "WhatsApp Web account connected by QR")
   } catch (error) {
-    const reason = controller.signal.aborted ? "cancelled" : "failed"
+    const reason = controller.signal.aborted || (error instanceof WhatsappWebQrLoginError && error.reason === "cancelled")
+      ? "cancelled"
+      : error instanceof WhatsappWebQrLoginError && error.reason === "expired"
+        ? "expired"
+        : "failed"
     await whatsappWebQrSessionStore.update(sessionId, {
       status: reason, error: error instanceof Error ? error.message.slice(0, 500) : "unknown_error",
     })
