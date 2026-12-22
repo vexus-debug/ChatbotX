@@ -70,3 +70,11 @@ export async function cancelWhatsappWebQrLogin(input: { workspaceId: string; id:
   }
   return toQrResource(session)
 }
+
+export async function getWhatsappWebRuntimeSettings(input: { workspaceId: string }) {
+  return await integrationWhatsappWebService.getRuntimeSettings(input)
+}
+
+export async function updateWhatsappWebRuntimeSettings(input: { workspaceId: string; settings: { paused: boolean; startTime: string; endTime: string; timezone: string } }) {
+  return await integrationWhatsappWebService.updateRuntimeSettings(input)
+}
