@@ -209,3 +209,29 @@ The root `package.json` confirms a pnpm 10 monorepo, Node.js 24 requirement, Typ
 **Not yet certified:** this pass did not enumerate and classify every resolved direct/transitive dependency, package-specific licence, binary/artifact, font/icon/media asset, copied snippet or patch. The presence of an MIT root licence does not establish that every dependency or bundled asset is MIT. Before a release can be called MIT-only, generate an SBOM from the exact pinned lockfile and review all dependency licences, notices, source patches and assets; replace or remove incompatible or unclear components. In particular, review the patched `zca-js` package's upstream licence and patch provenance before it is included in a distributable build.
 
 No commercial source was copied or moved during this documentation pass. No runtime code was changed.
+
+## 13. Workspace package and patch provenance findings
+
+A further manifest-level pass inspected the builder, worker, realtime, database, business, auth, filesystem, encryption, Redis, scheduler, sequence-scheduler, WhatsApp integration and Zalo Personal integration manifests, plus the root dependency-cruiser configuration and the local Zalo patch.
+
+### Build-surface implications
+
+- The builder manifest directly depends on a very broad set of workspace packages and integrations, including WhatsApp and Zalo Personal. A production MIT distribution cannot simply remove the enterprise routes while continuing to bundle every integration and feature package without first validating each package's source provenance and third-party licence obligations.
+- The worker also depends on a broad integration set and starts many independent long-running worker entry points. A narrowed CRM distribution should define a deliberate runtime package allowlist, not rely on tree-shaking to remove unwanted modules.
+- Realtime declares `"license": "ISC"` in its package manifest and depends on upstream `uWebSockets.js` through a GitHub tag. ISC is a permissive licence but is not MIT; the exact project requirement should distinguish “MIT-licensed ChatbotX source” from third-party permissive components whose own notices must be preserved. The uWebSockets.js source and licence at the pinned tag still require explicit review.
+- The sequence scheduler depends on the database, Redis and scheduler packages, which reinforces that the follow-up workflow cannot be extracted as a UI-only feature; its persistence and queue dependencies must be migrated and tested together.
+- The filesystem package depends on AWS S3 SDKs and the database package. Supabase Storage compatibility remains a technical integration task, not an assumption based on S3 API similarity.
+
+### Patched dependency provenance
+
+The root workspace pins `zca-js@2.2.0` and applies `patches/zca-js@2.2.0.patch`. The patch modifies built ESM and CommonJS listener files to emit an additional `raw_frame` event and expose a decode callback for frames not handled by the library. This is a local modification to a third-party package and must be included in the SBOM/provenance review. Its upstream licence, exact source tag/commit, patch compatibility and redistribution notice were not verified in this pass. The package is currently used by `integrations/zalo-personal`; it is not a dependency of the WhatsApp integration manifest. Do not treat this patch as MIT merely because the surrounding ChatbotX code is MIT.
+
+### Existing static-analysis support
+
+The repository includes `.dependency-cruiser.js` and a root `check:circular` script, but these require a local dependency installation and source checkout to produce a real graph. The configuration's existing rules focus on circular imports, orphans, unresolved dependencies and package declaration hygiene; it does not itself certify MIT boundaries or tenant-isolation constraints.
+
+### Evidence and limits
+
+The source was inspected through targeted GitHub directory and file reads. The GitHub connection did not provide a recursive Git tree/archive operation, and the execution environment could not resolve github.com for a local clone. Consequently, no full dependency-cruiser report, lockfile-driven SBOM, licence classifier, or repository-wide static import graph has been generated. Package manifests inspected above are not a substitute for reviewing all workspace manifests, lockfile-resolved packages, nested licences, assets, generated artifacts and patch provenance.
+
+No application runtime source files were changed. No database writes, migrations, deployment or merge were performed.
