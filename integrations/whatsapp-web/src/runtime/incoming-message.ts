@@ -51,7 +51,7 @@ export const toWhatsappWebIncomingMessage = (
   const fromSelf = input.key?.fromMe === true
   const contactJid = fromSelf ? remoteJid : (nonEmpty(input.key?.participant) ?? remoteJid)
   const body = unwrap(input.message)
-  const conversation = record(body.conversation)
+  const conversation = nonEmpty(body.conversation)
   const extended = record(body.extendedTextMessage)
   const image = record(body.imageMessage)
   const video = record(body.videoMessage)
@@ -63,11 +63,11 @@ export const toWhatsappWebIncomingMessage = (
   let text = ""
   if (conversation || extended) {
     messageType = "text"
-    text = nonEmpty(conversation?.text) ?? nonEmpty(extended?.text) ?? ""
+    text = conversation ?? nonEmpty(extended?.text) ?? ""
   } else if (image) {
     messageType = "image"
     text = nonEmpty(image.caption) ?? ""
-    media = { mimetype: nonEmptxy(image.mimetype), caption: text || undefined }
+    media = { mimetype: nonEmpty(image.mimetype), caption: text || undefined }
   } else if (video) {
     messageType = "video"
     text = nonEmpty(video.caption) ?? ""
