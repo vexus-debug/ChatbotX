@@ -96,7 +96,7 @@ export const messageModel = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.id, table.createdAt] }),
-    // TimescaleDB dedup fallback: unique constraint must include the partition key.
+    // PostgreSQL partitioned unique constraints must include the partition key.
     unique("Message_source_dedup_idx").on(
       table.contactInboxId,
       table.sourceId,
