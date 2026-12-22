@@ -49,19 +49,38 @@ The exact required variables are also validated by the application schemas in `a
 
 The application still uses its existing external S3-compatible storage abstraction. Supabase Storage is not a drop-in replacement for the current single-bucket object ACL model; do not change `S3_ENDPOINT` to Supabase Storage without implementing and testing separate public/private storage semantics.
 
-## Services that must stay outside Vercel Functions
+## Persistent worker on Vercel (Daemons)
 
-These processes are long-running or depend on persistent sockets/isolated execution. Deploy them as persistent container services (Railway or another container host), using the existing Dockerfiles and their documented startup commands:
+The repository now includes `apps/builder/vercel.json`, which declares the existing `worker standalone` Docker image as a Vercel Daemon. This is the preferred Vercel-native runtime for BullMQ consumers, scheduled jobs and sequence delivery: it is a continuous process that pulls work, not a request-scoped Function.
 
-| Service | Repository path | Why it is separate |
-| --- | --- | --- |
-| Worker | `apps/worker/docker/Dockerfile` | BullMQ consumers, Redis Streams, sequence scheduling, webhook processing and scheduled jobs must remain running. |
-| Realtime gateway | `apps/realtime/docker/Dockerfile` | The uWebSockets.js gateway is a persistent socket server, not a request-scoped function. |
-| JavaScript executor | `apps/javascript-executor/docker/Dockerfile` | Uses `isolated-vm` and a dedicated process boundary; keep it private on an internal network. |
+Configure the Vercel project as follows:
 
-Configure the same Redis topology and compatible database/storage credentials across the services that need them. The Worker also needs the mail sender/transport values and the shared realtime secret where those features are enabled. Set `JAVASCRIPT_EXECUTOR_URL` and a unique `JAVASCRIPT_EXECUTOR_TOKEN` on the Worker; set the matching token on the executor. Never expose the executor publicly. Configure the realtime public URL/proxy and the internal service URL in the appropriate Builder/Worker environment before enabling those features.
+- Git repository: `vexus-debug/ChatbotX`.
+- Root Directory: `apps/builder`.
+- Enable **Include files outside the Root Directory**. The daemon's build context is the monorepo root (`../..` relative to `apps/builder/vercel.json`) because the existing worker Dockerfile uses the repository root for `turbo prune` and workspace dependency installation.
+- Framework: Next.js; install command: `pnpm install --frozen-lockfile`; build command: `pnpm --filter builder build`; Node.js 24.x.
+- Keep the standard Next.js output directory. Do not set the daemon root to the Next.js output directory.
+- Set `WORKER_SHUTDOWN_TIMEOUT_MS=240000` in the worker's production environment. The daemon has a 300-second termination grace period so the existing worker shutdown coordinator can drain active jobs before the platform force-stops the process.
+- Configure every required worker variable in the Vercel project's Production environment; Daemons inherit the project environment. Keep secrets in Vercel environment variables, never in `vercel.json`.
 
-Do not attempt to run `worker all`, the realtime gateway, or the JavaScript executor as Vercel Cron Jobs or ordinary Route Handlers. Cron invocations are bounded requests and are not a substitute for queue consumers.
+The daemon is deliberately configured as one 1 GiB instance in `dub1` (Dublin), matching the Supabase project's `eu-west-1` region. It uses the existing `apps/worker/docker/Dockerfile` and its default `worker standalone` command, so it retains the existing BullMQ consumers, scheduler and sequence workers. No worker source or queue semantics are replaced by this configuration.
+
+### Vercel Daemon constraints and cost
+
+Vercel Daemons are in public beta. They run in production (not Preview or Development), use fixed instance counts rather than autoscaling, and have ephemeral local storage. Worker state, WhatsApp credentials and job state must live in durable external services; never rely on the daemon's filesystem for session persistence.
+
+The connected Vercel team is currently on Hobby. The Daemon beta quota is 420 GB-hours of provisioned memory per team per month. A 1 GiB instance running continuously consumes about 720 GB-hours per 30-day month and will be stopped when the quota is exhausted (approximately 17.5 days at 1 GiB). The 1 GiB setting is therefore suitable for limited development/qualification, not guaranteed 24/7 operation on Hobby. Full-month continuous service requires a plan/quota that supports the required provisioned memory; Pro usage is billed. Do not deploy the daemon until the owner has chosen the operating plan and accepted its usage cost.
+
+### Services that still need a Vercel-native adaptation
+
+The worker is the first persistent process moved to Vercel. This does **not** mean every existing process can be placed in a Daemon:
+
+- **Realtime gateway:** `apps/realtime` is an inbound uWebSockets.js server. Daemons cannot receive inbound HTTP/TCP traffic. Vercel Functions support WebSockets, but each connection closes at the Function's maximum duration (300 seconds on Hobby); clients must reconnect and all room/presence/pub-sub state must remain external. The existing uWebSockets.js gateway needs an explicit adapter/refactor before it can be replaced with a Vercel WebSocket route. Supabase Realtime is another candidate for browser-facing subscriptions, but the current custom realtime protocol must be mapped before switching.
+- **JavaScript executor:** `apps/javascript-executor` is an inbound HTTP service using `isolated-vm`. It cannot run as a Daemon because it must receive requests. Evaluate a private Vercel Service/Container Function or Vercel Sandbox adapter, including native `isolated-vm` compatibility, execution timeouts and isolation, before moving it. Do not expose the executor publicly.
+- **Redis:** the existing worker uses BullMQ and Redis Streams. Supabase PostgreSQL is not a Redis-compatible endpoint, so the worker still needs a Redis service (for example, a Vercel Marketplace Redis provider) unless the queue, lock, cache and stream abstractions are deliberately migrated to PostgreSQL/PGMQ. Do not silently replace BullMQ with a different queue implementation.
+- **Object storage:** the existing filesystem layer depends on S3-compatible storage and public/private object semantics. Supabase Storage is not a drop-in replacement for the current ACL model. Keep the current S3-compatible provider until a bucket/policy migration is designed and tested.
+
+Vercel Functions can serve WebSockets on all plans, but those connections are bounded by the Function's maximum duration and are not a substitute for an always-running worker. On Hobby the maximum is 300 seconds; build reconnect, resubscription and durable state recovery into any future adapter.
 
 ## Vercel-specific limits to validate
 
@@ -85,8 +104,11 @@ Other existing large-file uploads already use the presigned S3 flow and should r
 - [ ] Authentication callbacks, email links, OAuth redirects and public-origin detection use the deployed HTTPS domain.
 - [ ] Builder can connect to Supabase through the transaction pooler without session-state/prepared-statement failures.
 - [ ] Builder can reach Redis and S3-compatible storage; public/private media access remains correct.
-- [ ] Queue-backed features work while Worker services remain continuously available on the container host.
-- [ ] Realtime connections and executor calls reach their private/persistent services.
+- [ ] The Vercel Daemon builds from the monorepo root and starts `worker standalone` in `dub1`.
+- [ ] The selected Vercel plan/quota supports the intended worker uptime and provisioned-memory usage.
+- [ ] Queue-backed features work while the Vercel Daemon is running; shutdown drains active jobs and restart recovery is safe.
+- [ ] Realtime WebSocket clients reconnect and recover state after Function duration limits; the custom gateway has been replaced or explicitly retained elsewhere.
+- [ ] JavaScript executor calls reach a private, request-driven Vercel runtime with the required isolation guarantees.
 - [ ] Standard uploads succeed without Vercel 413 responses.
 - [ ] Facebook audience import preserves its 20 MiB file limit through the Phase 3C private-storage staging flow; build and verify object ownership, size/type, parsing, cleanup, expiry and uncertain-outcome handling.
 - [ ] Production and Preview use separate secrets and data resources.
@@ -94,4 +116,4 @@ Other existing large-file uploads already use the presigned S3 flow and should r
 
 ## Current status
 
-Phase 3A/3B source preparation and Phase 3C audience staging implementation are on the feature branch. No Vercel project settings, credentials, deployment, live Supabase schema or live data have been changed. Runtime/build validation is still outstanding.
+Phase 3A/3B source preparation and Phase 3C audience staging implementation are on the feature branch. Phase 4 has begun with a Vercel Daemon declaration for the existing worker on `phase-4/vercel-native-runtime`. No Vercel project settings, credentials, deployment, live Supabase schema or live data have been changed. Phase 3 runtime/build validation was waived by the owner; the implementation is not represented as runtime-verified.
