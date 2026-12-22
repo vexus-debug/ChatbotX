@@ -105,7 +105,7 @@ describe("ShardedMessageRepository.bulkCreate", () => {
     repo = new ShardedMessageRepository(shardManager as never)
   })
 
-  test("conflict target is (contactInboxId, sourceId, createdAt) — TimescaleDB 3-column constraint", async () => {
+  test("conflict target matches the PostgreSQL partition-compatible unique key (contactInboxId, sourceId, createdAt)", async () => {
     await repo.bulkCreate([makeMessage()])
 
     const [callArg] = chain.onConflictDoNothing.mock.calls[0]
