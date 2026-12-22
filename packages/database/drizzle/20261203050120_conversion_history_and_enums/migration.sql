@@ -88,7 +88,25 @@ CREATE TABLE "ConversionEvent" (
 	"sourceEventId" text,
 	"originCreatedAt" timestamp(6) with time zone,
 	CONSTRAINT "ConversionEvent_pkey" PRIMARY KEY("occurredAt","id")
-);--> statement-breakpoint
+) PARTITION BY RANGE ("occurredAt");--> statement-breakpoint
+CREATE TABLE "ConversionEvent_default" PARTITION OF "ConversionEvent" DEFAULT;--> statement-breakpoint
+DO $
+DECLARE
+  month_start timestamp := date_trunc('month', now() AT TIME ZONE 'UTC');
+  partition_name text;
+  month_offset integer;
+BEGIN
+  FOR month_offset IN 0..3 LOOP
+    partition_name := 'ConversionEvent_' || to_char(month_start, 'YYYY_MM');
+    EXECUTE format(
+      'CREATE TABLE %I PARTITION OF "ConversionEvent" FOR VALUES FROM (%L) TO (%L)',
+      partition_name,
+      month_start AT TIME ZONE 'UTC',
+      (month_start + interval '1 month') AT TIME ZONE 'UTC'
+    );
+    month_start := month_start + interval '1 month';
+  END LOOP;
+END $;--> statement-breakpoint
 CREATE TABLE "ConversionIdempotencyKey" (
 	"workspaceId" bigint,
 	"channel" text,
@@ -145,15 +163,5 @@ CREATE INDEX "ContactConversion_contactId_idx" ON "ContactConversion" ("contactI
 CREATE INDEX "ConversionStatClaim_claimedAt_idx" ON "ConversionStatClaim" ("claimedAt");--> statement-breakpoint
 CREATE INDEX "ConversionIdempotencyKey_createdAt_idx" ON "ConversionIdempotencyKey" ("createdAt");--> statement-breakpoint
 ALTER TABLE "ConversionEvent" ADD CONSTRAINT "ConversionEvent_workspaceId_Workspace_id_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE;--> statement-breakpoint
-SELECT create_hypertable(
-  '"ConversionEvent"',
-  by_range('occurredAt', INTERVAL '30 days'),
-  if_not_exists => TRUE
-);--> statement-breakpoint
-ALTER TABLE "ConversionEvent" SET (
-  timescaledb.compress = TRUE,
-  timescaledb.compress_segmentby = '"workspaceId"',
-  timescaledb.compress_orderby = '"occurredAt" DESC, "id" DESC'
-);--> statement-breakpoint
-SELECT add_compression_policy('"ConversionEvent"', INTERVAL '70 days', if_not_exists => TRUE);--> statement-breakpoint
-SELECT add_retention_policy('"ConversionEvent"', INTERVAL '13 months', if_not_exists => TRUE);
+-- Native PostgreSQL monthly partitions; the daily worker maintains the rolling window
+-- and drops complete historical months beyond the 13-month retention boundary.
