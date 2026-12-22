@@ -93,7 +93,8 @@ export const runWhatsappWebQrLogin = async (input: {
         await input.auth.flush()
         loginSettled = true
         if (timeout) clearTimeout(timeout)
-        input.signal?.removeEventListener("abort", onAbort)
+        // Keep the abort listener until the caller has durably finalized the
+        // integration row and explicitly stops this temporary QR socket.
         await input.onEvent({ type: "connected", accountJid: jid })
         resolveLogin?.(jid)
       }
