@@ -81,13 +81,28 @@ class IntegrationWhatsappWebService extends BaseService {
           profilePictureUrl: input.profile.profilePictureUrl ?? null,
           auth: encryptedAuth, lastError: null, lastConnectedAt: new Date(),
         })
-        const [connection] = await tx.insert(connectionModel).values({
-          workspaceId: input.workspaceId, provider: integrationTypes.enum.whatsappWeb,
-          kind: "channel", channel: "whatsapp", inboxId: inbox.id,
-          sourceId: input.accountJid, displayName: input.profile.displayName,
-          createdBy: input.actorUserId,
-          status: "needs_reauth", statusReason: "token_revoked",
-        }).returning({ id: connectionModel.id })
+        const [existingConnection] = await tx.select({ id: connectionModel.id })
+          .from(connectionModel)
+          .where(and(
+            eq(connectionModel.workspaceId, input.workspaceId),
+            eq(connectionModel.provider, integrationTypes.enum.whatsappWeb),
+            eq(connectionModel.sourceId, input.accountJid),
+          )).limit(1)
+        const [connection] = existingConnection
+          ? await tx.update(connectionModel).set({
+              kind: "channel", channel: "whatsapp", inboxId: inbox.id,
+              displayName: input.profile.displayName, createdBy: input.actorUserId,
+              lastError: null,
+            }).where(and(eq(connectionModel.id, existingConnection.id), eq(connectionModel.workspaceId, input.workspaceId)))
+              .returning({ id: connectionModel.id })
+          : await tx.insert(connectionModel).values({
+              workspaceId: input.workspaceId, provider: integrationTypes.enum.whatsappWeb,
+              kind: "channel", channel: "whatsapp", inboxId: inbox.id,
+              sourceId: input.accountJid, displayName: input.profile.displayName,
+              createdBy: input.actorUserId,
+              status: "needs_reauth", statusReason: "token_revoked",
+            }).returning({ id: connectionModel.id })
+        if (!connection) throw new Error("WhatsApp Web connection row could not be created")
         await connectionStateService.transition({
           connectionId: connection.id, event: "connect.completed", ownerId: input.ownerId, tx, quotaConsumption,
         })
