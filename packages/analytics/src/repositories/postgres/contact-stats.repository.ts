@@ -15,7 +15,7 @@ import {
   fillDailyTotalContactsSeries,
   fillMonthlyNewContactsSeries,
   fillTotalContactsMonthlySeries,
-  shouldUseCagg,
+  shouldUseHourlyRollup,
   shouldUseMonthlyGranularity,
 } from "../../lib/time-series"
 import type {
@@ -300,7 +300,7 @@ export class ContactStatsRepository extends BaseRepository {
           )})`
         : sql``
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -458,7 +458,7 @@ export class ContactStatsRepository extends BaseRepository {
     // Baseline always queries the raw PostgreSQL event table: the hourly rollup view refresh policy only
     // materializes the last 7 days, so older events are absent from the hourly rollup view
     // and would return 0 as the baseline for any workspace with older data.
-    const seriesQuery = shouldUseCagg(props)
+    const seriesQuery = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS day,
