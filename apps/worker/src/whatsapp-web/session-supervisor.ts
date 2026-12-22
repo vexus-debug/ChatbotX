@@ -71,6 +71,9 @@ export class WhatsappWebSessionSupervisor {
     const contact = await contactService.findById({ workspaceId: input.workspaceId, id: input.contactId })
     if (!contact) throw new Error("WhatsApp Web recipient contact no longer exists in this workspace")
     if (contact.blockedAt) throw new Error("WhatsApp Web send blocked because this contact is blocked")
+    if (!(await contactService.findWhatsappWebOptIn({ workspaceId: input.workspaceId, id: input.contactId }))) {
+      throw new Error("WhatsApp Web send blocked because this contact has not granted WhatsApp-specific consent")
+    }
 
     const held = [...this.held.values()].find((item) =>
       item.target.workspaceId === input.workspaceId &&
