@@ -1,0 +1,29 @@
+{
+  "name": "@chatbotx.io/integration-whatsapp-web",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@chatbotx.io/encryption": "workspace:*",
+    "@chatbotx.io/logger": "workspace:*",
+    "@whiskeysockets/baileys": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@chatbotx.io/typescript-config": "workspace:*",
+    "@chatbotx.io/vitest-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./runtime": "./src/runtime/index.ts",
+    "./auth-state": "./src/lib/auth-state.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  }
+}
