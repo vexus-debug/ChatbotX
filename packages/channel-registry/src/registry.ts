@@ -41,6 +41,7 @@ import { integration as integrationTiktok } from "@chatbotx.io/integration-tikto
 import { integration as integrationVoice } from "@chatbotx.io/integration-voice"
 import { integration as integrationWebchat } from "@chatbotx.io/integration-webchat"
 import { integration as integrationWhatsapp } from "@chatbotx.io/integration-whatsapp"
+import { integration as integrationWhatsappWeb } from "@chatbotx.io/integration-whatsapp-web"
 import { integration as integrationZalo } from "@chatbotx.io/integration-zalo"
 import { integration as integrationZaloPersonal } from "@chatbotx.io/integration-zalo-personal"
 import {
@@ -86,6 +87,7 @@ export const integrations = {
   voice: integrationVoice,
   webchat: integrationWebchat,
   whatsapp: integrationWhatsapp,
+  whatsappWeb: integrationWhatsappWeb,
   zalo: integrationZalo,
   zaloPersonal: integrationZaloPersonal,
 } as const
@@ -226,6 +228,11 @@ export const integrationService = {
       case "whatsapp": {
         modelName = "IntegrationWhatsapp"
         columnName = "phoneNumberId"
+        break
+      }
+      case "whatsappWeb": {
+        modelName = "IntegrationWhatsappWeb"
+        columnName = "accountJid"
         break
       }
       case "telegram": {
