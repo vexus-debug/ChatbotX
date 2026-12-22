@@ -21,7 +21,9 @@ export async function refreshHourlyAnalyticsRollups(): Promise<void> {
         date_trunc('hour', now() - interval '7 days', 'UTC') AS "startAt",
         now() - interval '1 minute' AS "refreshUntil"
     `)
-    const { startAt, refreshUntil } = bounds.rows[0]
+    const row = bounds.rows[0]
+    if (!row) throw new Error("Could not determine analytics rollup refresh window")
+    const { startAt, refreshUntil } = row
     const lastBucket = new Date(
       Math.floor(refreshUntil.getTime() / 3_600_000) * 3_600_000,
     )
