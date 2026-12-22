@@ -8,7 +8,7 @@ import { analyticsConversationEventModel } from "@chatbotx.io/database/schema"
 import type { EventBusMessageMetadata } from "@chatbotx.io/flow-config"
 import { createId } from "@chatbotx.io/utils"
 import { buildEventFilter } from "../../lib/event-filter"
-import { shouldUseCagg } from "../../lib/time-series"
+import { shouldUseHourlyRollup } from "../../lib/time-series"
 import type {
   ConversationArchivedStats,
   ConversationAssignedByAdminStats,
@@ -68,10 +68,10 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to, timezone } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
-            time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             CASE
               WHEN "eventType" = 'conversation_transferred_to_human' THEN 'to_human'
               WHEN "eventType" = 'conversation_transferred_to_bot' THEN 'to_bot'
@@ -87,7 +87,7 @@ export class ConversationStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             CASE
               WHEN "eventType" = 'conversation_transferred_to_human' THEN 'to_human'
               WHEN "eventType" = 'conversation_transferred_to_bot' THEN 'to_bot'
@@ -124,10 +124,10 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to, timezone } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
-            time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             SUM(count)::int AS count
           FROM analytics_conversation_events_hourly
           WHERE "workspaceId" = ${workspaceId}
@@ -139,7 +139,7 @@ export class ConversationStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             COUNT(*)::int AS count
           FROM "AnalyticsConversationEvent"
           WHERE "workspaceId" = ${workspaceId}${eventFilter}
@@ -170,10 +170,10 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to, timezone } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
-            time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             SUM(count)::int AS count
           FROM analytics_conversation_events_hourly
           WHERE "workspaceId" = ${workspaceId}
@@ -185,7 +185,7 @@ export class ConversationStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             COUNT(*)::int AS count
           FROM "AnalyticsConversationEvent"
           WHERE "workspaceId" = ${workspaceId}${eventFilter}
@@ -216,10 +216,10 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to, timezone } = props
     const eventFilter = buildEventFilter(props)
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
-            time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             SUM(count)::int AS count
           FROM analytics_conversation_events_hourly
           WHERE "workspaceId" = ${workspaceId}
@@ -231,7 +231,7 @@ export class ConversationStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             COUNT(*)::int AS count
           FROM "AnalyticsConversationEvent"
           WHERE "workspaceId" = ${workspaceId}${eventFilter}
@@ -262,7 +262,7 @@ export class ConversationStatsRepository extends BaseRepository {
     const { workspaceId, from, to } = props
     const eventFilter = buildEventFilter(props)
 
-    const statsQuery = shouldUseCagg(props)
+    const statsQuery = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             "toAssignee",

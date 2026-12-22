@@ -1,23 +1,19 @@
 -- Align Message and Attachment tables on main DB to match shard DB schema.
 --
 -- Key structural changes:
---   1. Composite PRIMARY KEY (id, createdAt) on both tables — TimescaleDB partition requirement.
+--   1. Composite PRIMARY KEY (id, createdAt) on both tables — PostgreSQL partition requirement.
 --   2. messageCreatedAt column added to Attachment — needed to locate the parent Message chunk.
 --   3. Indexes rebuilt to include createdAt for efficient time-range scans.
---   4. TimescaleDB hypertables with 7-day chunks and 30-day compression.
---   5. FK constraints referencing hypertables are dropped:
---        - Attachment.messageId → Message (FK to hypertable not supported)
+--   4. native PostgreSQL range-partitioned tables with default partitions.
+--   5. FK constraints referencing Message/Attachment are reviewed separately:
+--        - Attachment.messageId → Message (FK to the partitioned parent is not defined by this migration)
 --        - AIConversationSource.messageId → Message
 --        - AIConversationSource.attachmentId → Attachment
---      FK FROM hypertables TO regular tables (Workspace, Conversation, ContactInbox) are kept.
+--      FK FROM partitioned tables TO regular tables (Workspace, Conversation, ContactInbox) are kept.
 --
 -- WARNING: This migration drops and recreates Message and Attachment.
 --          ALL EXISTING DATA IN THESE TABLES WILL BE LOST.
 --          Take a full database backup before running.
-
--- Enable TimescaleDB on the main database
-CREATE EXTENSION IF NOT EXISTS timescaledb;
---> statement-breakpoint
 
 -- Drop Attachment first (it has an FK to Message).
 -- CASCADE removes:
@@ -33,7 +29,7 @@ DROP TABLE IF EXISTS "Message" CASCADE;
 --> statement-breakpoint
 
 -- ─────────────────────────────────────────────
--- Message table (TimescaleDB hypertable)
+-- Message table (native PostgreSQL range-partitioned parent)
 -- ─────────────────────────────────────────────
 CREATE TABLE "Message" (
   "id" bigint NOT NULL,
@@ -50,13 +46,12 @@ CREATE TABLE "Message" (
   "senderId" bigint,
   "sourceId" text,
   PRIMARY KEY ("id", "createdAt")
-);
+) PARTITION BY RANGE ("createdAt");
 --> statement-breakpoint
 
-SELECT create_hypertable('"Message"', by_range('createdAt', INTERVAL '7 days'), if_not_exists => TRUE);
---> statement-breakpoint
+CREATE TABLE "Message_default" PARTITION OF "Message" DEFAULT;
 
--- FK from Message to regular tables (supported — FK FROM hypertable TO regular table is fine)
+-- FK from Message to regular tables (supported — FK FROM partitioned parent to regular table is fine)
 ALTER TABLE "Message" ADD CONSTRAINT "Message_conversationId_Conversation_id_fkey"
   FOREIGN KEY ("conversationId") REFERENCES "Conversation"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 --> statement-breakpoint
@@ -70,7 +65,7 @@ ALTER TABLE "Message" ADD CONSTRAINT "Message_workspaceId_Workspace_id_fkey"
 --> statement-breakpoint
 
 -- ─────────────────────────────────────────────
--- Attachment table (TimescaleDB hypertable)
+-- Attachment table (native PostgreSQL range-partitioned parent)
 -- messageCreatedAt is the partition key of the parent Message row —
 -- required to look up the message without a full chunk scan.
 -- ─────────────────────────────────────────────
@@ -92,14 +87,13 @@ CREATE TABLE "Attachment" (
   "originPath" text NOT NULL,
   "name" text,
   PRIMARY KEY ("id", "createdAt")
-);
+) PARTITION BY RANGE ("createdAt");
 --> statement-breakpoint
 
-SELECT create_hypertable('"Attachment"', by_range('createdAt', INTERVAL '7 days'), if_not_exists => TRUE);
---> statement-breakpoint
+CREATE TABLE "Attachment_default" PARTITION OF "Attachment" DEFAULT;
 
 -- FK from Attachment to regular tables only.
--- Attachment.messageId has NO FK to Message — FK references to hypertables are unsupported.
+-- Attachment.messageId has NO FK to Message — the parent key is composite and includes createdAt.
 ALTER TABLE "Attachment" ADD CONSTRAINT "Attachment_workspaceId_Workspace_id_fkey"
   FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 --> statement-breakpoint
@@ -124,7 +118,7 @@ CREATE INDEX "Message_contactInboxId_sourceId_createdAt_idx"
 --> statement-breakpoint
 
 -- DB-level dedup fallback when the distributed lock expires under extreme load.
--- Includes createdAt because TimescaleDB unique constraints must include the partition key.
+-- Includes createdAt because PostgreSQL partitioned unique constraints must include the partition key.
 CREATE UNIQUE INDEX "Message_source_dedup_idx"
   ON "Message" ("contactInboxId", "sourceId", "createdAt");
 --> statement-breakpoint
@@ -145,30 +139,10 @@ CREATE INDEX "Attachment_conversationId_idx"
 --> statement-breakpoint
 
 -- ─────────────────────────────────────────────
--- TimescaleDB compression (chunks older than 30 days)
--- ─────────────────────────────────────────────
-ALTER TABLE "Message" SET (
-  timescaledb.compress,
-  timescaledb.compress_segmentby = '"workspaceId","conversationId"',
-  timescaledb.compress_orderby = '"createdAt" DESC'
-);
+-- Native PostgreSQL partition pruning and ordinary indexes replace compression policies.
 --> statement-breakpoint
 
-SELECT add_compression_policy('"Message"', INTERVAL '30 days', if_not_exists => TRUE);
---> statement-breakpoint
-
-ALTER TABLE "Attachment" SET (
-  timescaledb.compress,
-  timescaledb.compress_segmentby = '"workspaceId","conversationId"',
-  timescaledb.compress_orderby = '"createdAt" DESC'
-);
---> statement-breakpoint
-
-SELECT add_compression_policy('"Attachment"', INTERVAL '30 days', if_not_exists => TRUE);
---> statement-breakpoint
-
--- ─────────────────────────────────────────────
--- updatedAt triggers (Drizzle's $onUpdate does not work on hypertables)
+-- updatedAt triggers (parent-table triggers apply to partition rows)
 -- ─────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
@@ -195,3 +169,37 @@ CREATE TRIGGER "Attachment_updated_at_trigger"
   BEFORE UPDATE ON "Attachment"
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at_column();
+--> statement-breakpoint
+
+-- Provision the current UTC month and three future months before application
+-- traffic starts. The worker maintenance job keeps this rolling window current
+-- and repairs any rows that may have accumulated in the DEFAULT partitions.
+DO $
+DECLARE
+  month_start timestamp := date_trunc('month', now() AT TIME ZONE 'UTC');
+  from_bound timestamp;
+  to_bound timestamp;
+  month_suffix text;
+  i integer;
+BEGIN
+  FOR i IN 0..3 LOOP
+    from_bound := month_start + make_interval(months => i);
+    to_bound := month_start + make_interval(months => i + 1);
+    month_suffix := to_char(from_bound, 'YYYY_MM');
+
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF "Message" FOR VALUES FROM (%L) TO (%L)',
+      'Message_' || month_suffix,
+      to_char(from_bound, 'YYYY-MM-DD HH24:MI:SS') || '+00',
+      to_char(to_bound, 'YYYY-MM-DD HH24:MI:SS') || '+00'
+    );
+
+    EXECUTE format(
+      'CREATE TABLE IF NOT EXISTS %I PARTITION OF "Attachment" FOR VALUES FROM (%L) TO (%L)',
+      'Attachment_' || month_suffix,
+      to_char(from_bound, 'YYYY-MM-DD HH24:MI:SS') || '+00',
+      to_char(to_bound, 'YYYY-MM-DD HH24:MI:SS') || '+00'
+    );
+  END LOOP;
+END $;
+--> statement-breakpoint

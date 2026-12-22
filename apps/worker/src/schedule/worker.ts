@@ -50,6 +50,8 @@ import {
 import { maintainChannelPostMetricPartitions } from "./handlers/maintain-channel-post-metric-partitions"
 import { maintainLeaderboardPartitions } from "./handlers/maintain-leaderboard-partitions"
 import { maintainMacPartitions } from "./handlers/maintain-mac-partitions"
+import { maintainMessagePartitions } from "./handlers/maintain-message-partitions"
+import { refreshHourlyAnalyticsRollups } from "./handlers/refresh-hourly-analytics-rollups"
 import { materializeRecurringBroadcasts } from "./handlers/materialize-recurring-broadcasts"
 import { materializeSocialPostRecurrences } from "./handlers/materialize-social-post-recurrences"
 import { pollSmtpInboxes } from "./handlers/poll-smtp-inboxes"
@@ -215,6 +217,14 @@ async function startScheduleWorker() {
 
             case ScheduleJobData.maintainMacPartitions:
               await maintainMacPartitions()
+              return
+
+            case ScheduleJobData.maintainMessagePartitions:
+              await maintainMessagePartitions()
+              return
+
+            case ScheduleJobData.refreshHourlyAnalyticsRollups:
+              await refreshHourlyAnalyticsRollups()
               return
 
             case ScheduleJobData.maintainChannelPostMetricPartitions:

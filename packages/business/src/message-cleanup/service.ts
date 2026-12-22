@@ -5,7 +5,6 @@ import {
   db,
   eq,
   inArray,
-  liftDecompressionLimit,
   lte,
   sql,
 } from "@chatbotx.io/database/client"
@@ -44,10 +43,11 @@ const CONVERSATION_DELETE_BATCH_SIZE = 100
 /**
  * Tracks Message/Attachment rows orphaned by contact deletes.
  *
- * Message/Attachment are compressed TimescaleDB hypertables with no FKs, so a
- * contact delete leaves their rows behind and records one tombstone per
- * deleted contact-inbox here. The actual purge (`processPending`) is
- * implemented but intentionally not wired to any queue or cron yet.
+ * Message/Attachment are high-volume partitioned PostgreSQL tables. A contact
+ * delete records one tombstone per deleted contact-inbox so historical rows
+ * and attachment objects can be purged in bounded, retryable batches. The
+ * actual purge (`processPending`) is implemented but intentionally not wired
+ * to any queue or cron yet.
  */
 class MessageCleanupService extends BaseService {
   /**
@@ -206,10 +206,9 @@ class MessageCleanupService extends BaseService {
   private async purgeRow(row: MessageCleanupModel): Promise<void> {
     const attachmentPaths: string[] = []
 
-    // Main-DB hypertables: bound every statement by conversationId (the
-    // compression segmentby column) and by the delete moment, so a re-created
-    // contact's newer rows can never be swept up. `liftDecompressionLimit`
-    // clears the TimescaleDB decompression cap for each transaction only.
+    // Bound every statement by conversationId and the delete moment, so a
+    // re-created contact's newer rows can never be swept up. Partition pruning
+    // uses the createdAt predicate; deletes remain bounded by conversation batch.
     for (
       let i = 0;
       i < row.conversationIds.length;
@@ -220,8 +219,6 @@ class MessageCleanupService extends BaseService {
         i + CONVERSATION_DELETE_BATCH_SIZE,
       )
       await db.transaction(async (tx) => {
-        await liftDecompressionLimit(tx)
-
         const attachments = await tx
           .select({
             originPath: attachmentModel.originPath,

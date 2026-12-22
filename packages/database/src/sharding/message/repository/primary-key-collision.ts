@@ -13,9 +13,9 @@ const asPgError = (value: unknown): PgErrorLike | undefined =>
 
 /**
  * True when `error` (or the driver error drizzle wrapped in `cause`) is a
- * unique violation on the Message primary key `(id, createdAt)`. TimescaleDB
- * reports the chunk-level constraint (`1451_Message_pkey`), hence the suffix
- * match rather than an exact name.
+ * unique violation on the Message primary key `(id, createdAt)`. The suffix
+ * match accepts the PostgreSQL parent constraint name and remains tolerant of
+ * provider-generated child constraint names.
  */
 export function isMessagePrimaryKeyViolation(error: unknown): boolean {
   const candidates = [asPgError(error), asPgError(asPgError(error)?.cause)]

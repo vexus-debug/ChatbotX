@@ -1,22 +1,19 @@
 -- The conversion history, in one transaction: the new values of four existing enums, then
--- ConversionEvent (raw rows, a TimescaleDB hypertable), its daily rollup, the "day changed"
--- markers, the one-off backfill progress and the idempotency-key ledger (replay keys that outlive the pruned working rows). The new tables and their own new enum types do not
--- use the added enum values (PostgreSQL forbids using one before it commits), so ADD VALUE and
--- CREATE TABLE are safe together; the later migrations that do use them run after this commits.
+-- ConversionEvent (native PostgreSQL monthly range partitions), its daily rollup, the "day changed"
+-- markers, the one-off backfill progress and the idempotency-key ledger (replay keys that outlive
+-- pruned working rows). The new tables and their own new enum types do not use the added enum values
+-- (PostgreSQL forbids using one before it commits), so ADD VALUE and CREATE TABLE are safe together;
+-- the later migrations that use them run after this commits.
 -- ADD VALUE is forward-only: PostgreSQL cannot drop an enum value, so rolled-back app code simply
--- never writes them. All tables are new and empty, so plain CREATE INDEX is safe. No existing
--- table is altered here (the Order columns live in 050128, the Workspace columns in 050130, each
--- on its own). The only existing busy table this
--- migration references is Workspace, by the ConversionEvent key, plain and added before compression is
--- enabled (a hypertable created empty in this transaction). Every other foreign key of the new tables
--- is added in the migration that locks its one busy table alone (Contact: 050124; Order:
--- 050128; Workspace: 050130), valid because its source table is empty. The hypertable
--- setup is hand-written (drizzle-kit cannot express it) and mirrors
--- 20260517074023_migrate_analytics_to_timescaledb_table: 30-day chunks by "occurredAt",
--- compression segmented by "workspaceId". Accepted events are at most 62 days old, so the
--- compression policy waits 70 days and inserts / retry updates never touch a compressed chunk.
--- Whole chunks are dropped after 13 months. No continuous aggregate: workspace purge cannot
--- delete from one (the rollup is the ConversionDailyStat table).
+-- never writes them. All tables are new and empty, so plain CREATE INDEX is safe. No existing table
+-- is altered here (the Order columns live in 050128, the Workspace columns in 050130, each on its
+-- own). The only existing busy table this migration references is Workspace, by the ConversionEvent
+-- key. Every other foreign key of the new tables is added in the migration that locks its one busy
+-- table alone (Contact: 050124; Order: 050128; Workspace: 050130), valid because its source table is
+-- empty. The native monthly partition setup is hand-written (drizzle-kit cannot express it). The
+-- worker maintains the current month plus three future months, repairs DEFAULT rows and drops
+-- complete months beyond the 13-month retention boundary. No continuous aggregate: workspace purge
+-- can delete from the daily rollup table, ConversionDailyStat.
 ALTER TYPE "adsConversionEventType" ADD VALUE 'orderCreated';--> statement-breakpoint
 ALTER TYPE "adsConversionEventType" ADD VALUE 'orderShipped';--> statement-breakpoint
 ALTER TYPE "adsConversionEventType" ADD VALUE 'orderDelivered';--> statement-breakpoint
@@ -88,7 +85,25 @@ CREATE TABLE "ConversionEvent" (
 	"sourceEventId" text,
 	"originCreatedAt" timestamp(6) with time zone,
 	CONSTRAINT "ConversionEvent_pkey" PRIMARY KEY("occurredAt","id")
-);--> statement-breakpoint
+) PARTITION BY RANGE ("occurredAt");--> statement-breakpoint
+CREATE TABLE "ConversionEvent_default" PARTITION OF "ConversionEvent" DEFAULT;--> statement-breakpoint
+DO $$
+DECLARE
+  month_start timestamp := date_trunc('month', now() AT TIME ZONE 'UTC');
+  partition_name text;
+  month_offset integer;
+BEGIN
+  FOR month_offset IN 0..3 LOOP
+    partition_name := 'ConversionEvent_' || to_char(month_start, 'YYYY_MM');
+    EXECUTE format(
+      'CREATE TABLE %I PARTITION OF "ConversionEvent" FOR VALUES FROM (%L) TO (%L)',
+      partition_name,
+      month_start AT TIME ZONE 'UTC',
+      (month_start + interval '1 month') AT TIME ZONE 'UTC'
+    );
+    month_start := month_start + interval '1 month';
+  END LOOP;
+END $$;--> statement-breakpoint
 CREATE TABLE "ConversionIdempotencyKey" (
 	"workspaceId" bigint,
 	"channel" text,
@@ -145,15 +160,5 @@ CREATE INDEX "ContactConversion_contactId_idx" ON "ContactConversion" ("contactI
 CREATE INDEX "ConversionStatClaim_claimedAt_idx" ON "ConversionStatClaim" ("claimedAt");--> statement-breakpoint
 CREATE INDEX "ConversionIdempotencyKey_createdAt_idx" ON "ConversionIdempotencyKey" ("createdAt");--> statement-breakpoint
 ALTER TABLE "ConversionEvent" ADD CONSTRAINT "ConversionEvent_workspaceId_Workspace_id_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE;--> statement-breakpoint
-SELECT create_hypertable(
-  '"ConversionEvent"',
-  by_range('occurredAt', INTERVAL '30 days'),
-  if_not_exists => TRUE
-);--> statement-breakpoint
-ALTER TABLE "ConversionEvent" SET (
-  timescaledb.compress = TRUE,
-  timescaledb.compress_segmentby = '"workspaceId"',
-  timescaledb.compress_orderby = '"occurredAt" DESC, "id" DESC'
-);--> statement-breakpoint
-SELECT add_compression_policy('"ConversionEvent"', INTERVAL '70 days', if_not_exists => TRUE);--> statement-breakpoint
-SELECT add_retention_policy('"ConversionEvent"', INTERVAL '13 months', if_not_exists => TRUE);
+-- Native PostgreSQL monthly partitions; the daily worker maintains the rolling window
+-- and drops complete historical months beyond the 13-month retention boundary.

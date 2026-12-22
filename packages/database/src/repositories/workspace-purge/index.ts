@@ -6,14 +6,13 @@ import {
   db,
   eq,
   inArray,
-  liftDecompressionLimit,
   sql,
 } from "../../client"
 import { attachmentModel, messageModel } from "../../schema"
 import type {
   HeavyWorkspaceTable,
   PartitionedWorkspaceTable,
-  WorkspaceAnalyticsHypertable,
+  WorkspaceAnalyticsEventTable,
   WorkspacePurgeTable,
 } from "./tables"
 
@@ -177,7 +176,7 @@ const hasPartitionedWorkspaceRows = async (
 }
 
 const findNextAnalyticsRowAt = async (
-  table: WorkspaceAnalyticsHypertable,
+  table: WorkspaceAnalyticsEventTable,
   workspaceId: string,
   tx: DatabaseClient = db,
 ): Promise<Date | null> => {
@@ -193,13 +192,12 @@ const findNextAnalyticsRowAt = async (
 }
 
 const deleteAnalyticsSlice = async (
-  table: WorkspaceAnalyticsHypertable,
+  table: WorkspaceAnalyticsEventTable,
   workspaceId: string,
   from: Date,
   to: Date,
   tx: DatabaseClient = db,
 ): Promise<number> => {
-  await liftDecompressionLimit(tx)
   const result = await tx.execute<Record<string, unknown>>(sql`
     DELETE FROM ${quotedTable(table)}
     WHERE "workspaceId" = ${workspaceId}
@@ -230,7 +228,6 @@ const deleteMessagesAndAttachments = async (
   conversationIds: string[],
   tx: DatabaseClient = db,
 ): Promise<number> => {
-  await liftDecompressionLimit(tx)
   const [messages, attachments] = await Promise.all([
     tx
       .delete(messageModel)

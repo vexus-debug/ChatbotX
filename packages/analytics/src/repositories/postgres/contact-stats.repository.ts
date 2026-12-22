@@ -15,7 +15,7 @@ import {
   fillDailyTotalContactsSeries,
   fillMonthlyNewContactsSeries,
   fillTotalContactsMonthlySeries,
-  shouldUseCagg,
+  shouldUseHourlyRollup,
   shouldUseMonthlyGranularity,
 } from "../../lib/time-series"
 import type {
@@ -62,7 +62,7 @@ const CONTACT_DIMENSION_COLUMNS: Record<ContactDimension, string> = {
 }
 
 // Contacts that exist as of `to`: same created-minus-deleted balance as the
-// total contacts series. Reads the raw hypertable because the hourly cagg only
+// total contacts series. Reads the raw PostgreSQL event table because the hourly rollup view only
 // materializes the last 7 days. Null/empty values collapse into one unknown
 // group so the groups still add up to the series total.
 const totalContactsBalance = (): SqlFragment => sql`(
@@ -189,7 +189,7 @@ export class ContactStatsRepository extends BaseRepository {
 
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket('1 minute', "occurredAt") AS bucket,
+        date_bin('1 minute', "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
         "eventType",
         COUNT(*)::int AS count,
         COUNT(DISTINCT "contactId")::int AS "uniqueContacts"
@@ -234,12 +234,12 @@ export class ContactStatsRepository extends BaseRepository {
           )})`
         : sql``
 
-    // The hourly cagg carries no `inboxId`, so a filtered read buckets the raw
-    // hypertable by hour instead and keeps the same output shape.
+    // The hourly rollup view carries no `inboxId`, so a filtered read buckets the raw
+    // PostgreSQL event table by hour instead and keeps the same output shape.
     const query = hasAnalyticsFilter(props)
       ? sql`
           SELECT
-            time_bucket('1 hour', "occurredAt") AS bucket,
+            date_bin('1 hour', "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
             "eventType",
             COUNT(*)::int AS count
           FROM "AnalyticsContactEvent"
@@ -252,7 +252,7 @@ export class ContactStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 hour', bucket) AS bucket,
+            date_bin('1 hour', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
             "eventType",
             SUM(count)::int AS count
           FROM analytics_contact_events_hourly
@@ -300,10 +300,10 @@ export class ContactStatsRepository extends BaseRepository {
           )})`
         : sql``
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
-            time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             "eventType",
             SUM(count)::int AS count
           FROM analytics_contact_events_hourly
@@ -316,7 +316,7 @@ export class ContactStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
             "eventType",
             COUNT(*)::int AS count
           FROM "AnalyticsContactEvent"
@@ -366,10 +366,10 @@ export class ContactStatsRepository extends BaseRepository {
           )})`
         : sql``
 
-    // Month granularity always > 7 days — use raw hypertable
+    // Month granularity always > 7 days — use raw PostgreSQL event table
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket('1 month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+        date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
         "eventType",
         COUNT(*)::int AS count
       FROM "AnalyticsContactEvent"
@@ -455,13 +455,13 @@ export class ContactStatsRepository extends BaseRepository {
 
     const dayStart = sql`date_trunc('day', ${from}::timestamptz AT TIME ZONE ${resolvedTimezone(timezone)}) AT TIME ZONE ${resolvedTimezone(timezone)}`
 
-    // Baseline always queries the raw hypertable: the cagg refresh policy only
-    // materializes the last 7 days, so older events are absent from the cagg
+    // Baseline always queries the raw PostgreSQL event table: the hourly rollup view refresh policy only
+    // materializes the last 7 days, so older events are absent from the hourly rollup view
     // and would return 0 as the baseline for any workspace with older data.
-    const seriesQuery = shouldUseCagg(props)
+    const seriesQuery = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
-            time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS day,
+            date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS day,
             SUM(CASE WHEN "eventType" = 'contact_created' THEN count ELSE 0 END)::int -
             SUM(CASE WHEN "eventType" = 'contact_deleted' THEN count ELSE 0 END)::int AS net
           FROM analytics_contact_events_hourly
@@ -474,7 +474,7 @@ export class ContactStatsRepository extends BaseRepository {
         `
       : sql`
           SELECT
-            time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS day,
+            date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS day,
             SUM(CASE WHEN "eventType" = 'contact_created' THEN 1 ELSE 0 END)::int -
             SUM(CASE WHEN "eventType" = 'contact_deleted' THEN 1 ELSE 0 END)::int AS net
           FROM "AnalyticsContactEvent"
@@ -520,7 +520,7 @@ export class ContactStatsRepository extends BaseRepository {
       this.getTotalBefore(props, monthStart),
       db.execute<Record<string, unknown>>(sql`
         SELECT
-          time_bucket('1 month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS month,
+          date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS month,
           SUM(CASE WHEN "eventType" = 'contact_created' THEN 1 ELSE 0 END)::int -
           SUM(CASE WHEN "eventType" = 'contact_deleted' THEN 1 ELSE 0 END)::int AS net
         FROM "AnalyticsContactEvent"
@@ -567,7 +567,7 @@ export class ContactStatsRepository extends BaseRepository {
     // of daily values consistent with `getNewContactsCount`.
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS day,
+        date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS day,
         COUNT(DISTINCT "contactId")::int AS new_contacts
       FROM "AnalyticsContactEvent"
       WHERE "workspaceId" = ${workspaceId}${eventFilter}
@@ -596,7 +596,7 @@ export class ContactStatsRepository extends BaseRepository {
 
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket('1 month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS month,
+        date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS month,
         COUNT(DISTINCT "contactId")::int AS new_contacts
       FROM "AnalyticsContactEvent"
       WHERE "workspaceId" = ${workspaceId}${eventFilter}
@@ -648,7 +648,7 @@ export class ContactStatsRepository extends BaseRepository {
     // path + auto-detect via message:failed) collapses to 1.
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS day,
+        date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS day,
         COUNT(DISTINCT "contactId")::int AS blocked_contacts
       FROM "AnalyticsContactEvent"
       WHERE "workspaceId" = ${workspaceId}${eventFilter}
@@ -677,7 +677,7 @@ export class ContactStatsRepository extends BaseRepository {
 
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket('1 month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS month,
+        date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS month,
         COUNT(DISTINCT "contactId")::int AS blocked_contacts
       FROM "AnalyticsContactEvent"
       WHERE "workspaceId" = ${workspaceId}${eventFilter}

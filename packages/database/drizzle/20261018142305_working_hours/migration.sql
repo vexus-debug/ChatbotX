@@ -53,6 +53,7 @@ ALTER TABLE "Conversation" ADD COLUMN "awaitingHumanReplySince" timestamp(6) wit
 ALTER TABLE "Conversation" ADD COLUMN "awaitingHumanReplyClosedAt" timestamp(6) with time zone;--> statement-breakpoint
 ALTER TABLE "Conversation" ADD COLUMN "assignedUserAt" timestamp(6) with time zone;--> statement-breakpoint
 CREATE INDEX "AnalyticsAgentResponseEvent_workspaceId_occurredAt_idx" ON "AnalyticsAgentResponseEvent" ("workspaceId","occurredAt");--> statement-breakpoint
+CREATE INDEX "AnalyticsAgentResponseEvent_occurredAt_retention_idx" ON "AnalyticsAgentResponseEvent" ("occurredAt");--> statement-breakpoint
 CREATE INDEX "WorkingHours_workspaceId_idx" ON "WorkingHours" ("workspaceId");--> statement-breakpoint
 CREATE INDEX "WorkingHoursInterval_workingHoursId_idx" ON "WorkingHoursInterval" ("workingHoursId");--> statement-breakpoint
 CREATE INDEX "WorkingHoursMember_workingHoursId_idx" ON "WorkingHoursMember" ("workingHoursId");--> statement-breakpoint
@@ -62,19 +63,4 @@ ALTER TABLE "WorkingHoursInterval" ADD CONSTRAINT "WorkingHoursInterval_workingH
 ALTER TABLE "WorkingHoursMember" ADD CONSTRAINT "WorkingHoursMember_workspaceId_Workspace_id_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;--> statement-breakpoint
 ALTER TABLE "WorkingHoursMember" ADD CONSTRAINT "WorkingHoursMember_userId_User_id_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;--> statement-breakpoint
 ALTER TABLE "WorkingHoursMember" ADD CONSTRAINT "WorkingHoursMember_workingHoursId_workspaceId_fkey" FOREIGN KEY ("workingHoursId","workspaceId") REFERENCES "WorkingHours"("id","workspaceId") ON DELETE CASCADE ON UPDATE CASCADE;--> statement-breakpoint
--- AnalyticsAgentResponseEvent hypertable
-SELECT create_hypertable(
-  '"AnalyticsAgentResponseEvent"',
-  by_range('occurredAt', INTERVAL '30 days'),
-  if_not_exists => TRUE
-);
---> statement-breakpoint
-ALTER TABLE "AnalyticsAgentResponseEvent" SET (
-  timescaledb.compress = TRUE,
-  timescaledb.compress_segmentby = '"workspaceId"',
-  timescaledb.compress_orderby = '"occurredAt" DESC'
-);
---> statement-breakpoint
-SELECT add_compression_policy('"AnalyticsAgentResponseEvent"', INTERVAL '30 days', if_not_exists => TRUE);
---> statement-breakpoint
-SELECT add_retention_policy('"AnalyticsAgentResponseEvent"', INTERVAL '10 years', if_not_exists => TRUE);
+-- AnalyticsAgentResponseEvent remains a native PostgreSQL table.

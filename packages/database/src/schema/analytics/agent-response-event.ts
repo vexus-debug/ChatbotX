@@ -11,7 +11,7 @@ import {
 import { bigintAsString, timestampConfig } from "../../partials/shared"
 import { workspaceModel } from "../workspace"
 
-/** Timescale hypertable: one row per answered human-reply window. */
+/** Native PostgreSQL event table: one row per answered human-reply window. */
 export const analyticsAgentResponseEventModel = pgTable(
   "AnalyticsAgentResponseEvent",
   {

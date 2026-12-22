@@ -6,8 +6,8 @@ export type SqlExecutor = Pick<MessageShardDatabaseClient, "execute">
 
 /**
  * Lift TimescaleDB's per-transaction decompression cap for the current
- * transaction so a bulk DELETE against a compressed hypertable
- * (`Message`/`Attachment`) is not aborted by
+ * transaction so a bulk DELETE against a compressed legacy message-shard
+ * hypertable is not aborted by
  * `max_tuples_decompressed_per_dml_transaction` (default 100k; `0` = unlimited).
  * Pass a finite `limit` to raise the cap without removing it.
  *

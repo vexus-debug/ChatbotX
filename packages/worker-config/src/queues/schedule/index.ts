@@ -33,6 +33,8 @@ export const ScheduleJobData = {
   syncDeploymentQuota: "syncDeploymentQuota",
   reconcileTenants: "reconcileTenants",
   maintainMacPartitions: "maintainMacPartitions",
+  maintainMessagePartitions: "maintainMessagePartitions",
+  refreshHourlyAnalyticsRollups: "refreshHourlyAnalyticsRollups",
   maintainLeaderboardPartitions: "maintainLeaderboardPartitions",
   maintainChannelPostMetricPartitions: "maintainChannelPostMetricPartitions",
   finishOverdueLeaderboards: "finishOverdueLeaderboards",
@@ -390,6 +392,16 @@ export type ScheduleJobMaintainMacPartitions = {
   data: Record<string, never>
 }
 
+export type ScheduleJobMaintainMessagePartitions = {
+  type: typeof ScheduleJobData.maintainMessagePartitions
+  data: Record<string, never>
+}
+
+export type ScheduleJobRefreshHourlyAnalyticsRollups = {
+  type: typeof ScheduleJobData.refreshHourlyAnalyticsRollups
+  data: Record<string, never>
+}
+
 export type ScheduleJobMaintainLeaderboardPartitions = {
   type: typeof ScheduleJobData.maintainLeaderboardPartitions
   data: Record<string, never>
@@ -622,6 +634,8 @@ export type ScheduleJobData =
   | ScheduleJobSyncDeploymentQuota
   | ScheduleJobReconcileTenants
   | ScheduleJobMaintainMacPartitions
+  | ScheduleJobMaintainMessagePartitions
+  | ScheduleJobRefreshHourlyAnalyticsRollups
   | ScheduleJobMaintainLeaderboardPartitions
   | ScheduleJobMaintainChannelPostMetricPartitions
   | ScheduleJobFinishOverdueLeaderboards

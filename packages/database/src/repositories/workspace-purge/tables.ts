@@ -13,8 +13,8 @@ export const HEAVY_WORKSPACE_TABLES = [
   "AdsConversionEvent",
   "GoogleAdsConversionEvent",
   "TiktokConversionEvent",
-  // Ordinary rollup tables of the conversion history (the raw rows are a
-  // hypertable, purged below): keyset-drained like the tables above.
+  // Ordinary rollup tables of the conversion history (the raw rows remain a
+  // Timescale hypertable until the conversion-history migration): keyset-drained like the tables above.
   "ConversionDailyStat",
   "ConversionStatDirty",
   "ConversionStatClaim",
@@ -165,7 +165,7 @@ export const PARTITIONED_WORKSPACE_TABLES = [
   },
 ] as const
 
-export const WORKSPACE_ANALYTICS_HYPERTABLES = [
+export const WORKSPACE_ANALYTICS_EVENT_TABLES = [
   "AnalyticsAgentResponseEvent",
   "AnalyticsBotMessageEvent",
   "AnalyticsContactEvent",
@@ -224,8 +224,8 @@ export const NO_FK_WORKSPACE_TABLES = [
     stage: "leaderboard",
     table: "LeaderboardScoreEvent",
   },
-  { stage: "hypertable", table: "Message" },
-  { stage: "hypertable", table: "Attachment" },
+  { stage: "partitioned", table: "Message" },
+  { stage: "partitioned", table: "Attachment" },
   // Plain table (one row per conversation) kept by a Message trigger; drained
   // after the hypertable above so no trigger can recreate a row mid-purge.
   { stage: "ctid", table: "ConversationMessageFloor" },
@@ -249,12 +249,12 @@ export const NO_FK_WORKSPACE_TABLES = [
 export type HeavyWorkspaceTable = (typeof HEAVY_WORKSPACE_TABLES)[number]
 export type PartitionedWorkspaceTable =
   (typeof PARTITIONED_WORKSPACE_TABLES)[number]
-export type WorkspaceAnalyticsHypertable =
-  (typeof WORKSPACE_ANALYTICS_HYPERTABLES)[number]
+export type WorkspaceAnalyticsEventTable =
+  (typeof WORKSPACE_ANALYTICS_EVENT_TABLES)[number]
 export type NoFkWorkspaceTable =
   (typeof NO_FK_WORKSPACE_TABLES)[number]["table"]
 export type WorkspacePurgeTable =
   | HeavyWorkspaceTable
   | NoFkWorkspaceTable
   | PartitionedWorkspaceTable["table"]
-  | WorkspaceAnalyticsHypertable
+  | WorkspaceAnalyticsEventTable

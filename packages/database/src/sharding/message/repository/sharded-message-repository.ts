@@ -645,7 +645,7 @@ export class ShardedMessageRepository implements IMessageRepository {
    * Drizzle wraps the driver error ("Failed query: insert into Message ...") and
    * hides the real reason in `error.cause`; extracting `code`/`constraint`/
    * `detail` here distinguishes a unique-violation (23505, handled by the dedup
-   * safety net) from a TimescaleDB decompression failure (needs a config fix).
+   * safety net) from another database/storage failure.
    */
   private logSaveFailure(
     action: string,
@@ -1826,8 +1826,8 @@ export class ShardedMessageRepository implements IMessageRepository {
           return { message: existing, isNew: false }
         }
 
-        // Only a genuine DB error (e.g. TimescaleDB decompression, connection
-        // loss) should throw here; a dedup conflict is a normal, expected
+        // Only a genuine database or connection failure should throw here; a dedup
+        // conflict is a normal, expected
         // outcome handled below — not an error.
         let created: MessageModel | null
         try {

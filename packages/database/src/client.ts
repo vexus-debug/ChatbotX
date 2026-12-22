@@ -75,9 +75,9 @@ export type Transaction = Parameters<
 export type { PgTable } from "drizzle-orm/pg-core"
 export type DatabaseClient = typeof db | Transaction
 
-// Side-effect-free hypertable helpers (kept out of this module so they can be
-// imported without booting the connection pool). Re-exported here so callers
-// keep using the single `@chatbotx.io/database/client` entrypoint.
+// Side-effect-free legacy Timescale helpers (kept out of this module so they
+// can be imported without booting the connection pool). Re-exported here for
+// the optional external message-shard implementation.
 export {
   runWithStatementTimeout,
   type StatementTimeout,
