@@ -315,7 +315,6 @@ export class MessageStatsRepository extends BaseRepository {
     const eventFilter = buildEventFilter(props)
     const useMonth =
       props.granularity === "month" || shouldUseMonthlyGranularity(props)
-    const interval = useMonth ? "1 month" : "1 day"
 
     const query =
       useMonth || !shouldUseHourlyRollup(props)
