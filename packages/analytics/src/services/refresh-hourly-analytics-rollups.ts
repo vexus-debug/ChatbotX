@@ -88,23 +88,48 @@ export async function refreshHourlyAnalyticsRollups(): Promise<void> {
       GROUP BY 1, 2, 3, 4, 5, 6
     `)
 
-    // Match the original continuous-aggregate retention windows.
-    await tx.execute(sql`
-      DELETE FROM analytics_contact_events_hourly_rollup
-      WHERE bucket < now() - interval '3 years'
-    `)
-    await tx.execute(sql`
-      DELETE FROM analytics_bot_message_events_hourly_rollup
-      WHERE bucket < now() - interval '3 years'
-    `)
-    await tx.execute(sql`
-      DELETE FROM analytics_conversation_events_hourly_rollup
-      WHERE bucket < now() - interval '3 years'
-    `)
-    await tx.execute(sql`
-      DELETE FROM analytics_message_events_hourly_rollup
-      WHERE bucket < now() - interval '10 years'
-    `)
+    // Preserve the original ten-year raw-event retention and the original
+    // three-/ten-year rollup retention without unbounded DELETE statements.
+    const pruneExpired = async (table: string, age: string) => {
+      for (let batch = 0; batch < 2; batch += 1) {
+        const result = await tx.execute(sql`
+          DELETE FROM ${sql.raw(table)}
+          WHERE ctid IN (
+            SELECT ctid
+            FROM ${sql.raw(table)}
+            WHERE "occurredAt" < now() - ${age}::interval
+            ORDER BY "occurredAt"
+            LIMIT 5000
+          )
+        `)
+        if ((result.rowCount ?? 0) < 5000) break
+      }
+    }
+    await pruneExpired('"AnalyticsBotMessageEvent"', "10 years")
+    await pruneExpired('"AnalyticsContactEvent"', "10 years")
+    await pruneExpired('"AnalyticsConversationEvent"', "10 years")
+    await pruneExpired('"AnalyticsMessageEvent"', "10 years")
+    await pruneExpired('"AnalyticsAgentResponseEvent"', "10 years")
+
+    const pruneRollup = async (table: string, age: string) => {
+      for (let batch = 0; batch < 2; batch += 1) {
+        const result = await tx.execute(sql`
+          DELETE FROM ${sql.raw(table)}
+          WHERE ctid IN (
+            SELECT ctid
+            FROM ${sql.raw(table)}
+            WHERE bucket < now() - ${age}::interval
+            ORDER BY bucket
+            LIMIT 5000
+          )
+        `)
+        if ((result.rowCount ?? 0) < 5000) break
+      }
+    }
+    await pruneRollup("analytics_contact_events_hourly_rollup", "3 years")
+    await pruneRollup("analytics_bot_message_events_hourly_rollup", "3 years")
+    await pruneRollup("analytics_conversation_events_hourly_rollup", "3 years")
+    await pruneRollup("analytics_message_events_hourly_rollup", "10 years")
 
     await tx.execute(sql`
       UPDATE analytics_hourly_rollup_state
