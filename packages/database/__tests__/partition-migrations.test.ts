@@ -124,6 +124,10 @@ describe("partition migrations", () => {
     expect(analyticsSql).toContain("CREATE VIEW analytics_conversation_events_hourly")
     expect(analyticsSql).toContain("CREATE VIEW analytics_message_events_hourly")
     expect(analyticsSql).toContain("analytics_hourly_rollup_state")
+    expect(analyticsSql).toContain('REFERENCES "Workspace"("id") ON DELETE CASCADE')
+    expect(analyticsSql).toContain('"AnalyticsContactEvent_occurredAt_retention_idx"')
+    expect(analyticsSql).toContain('"AnalyticsMessageEvent_occurredAt_retention_idx"')
+    expect(agentResponseSql).toContain('"AnalyticsAgentResponseEvent_occurredAt_retention_idx"')
     expect(agentResponseSql).not.toMatch(/timescaledb|create_hypertable|add_retention_policy|add_compression_policy/i)
   })
 
