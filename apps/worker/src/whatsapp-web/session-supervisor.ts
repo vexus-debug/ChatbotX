@@ -166,6 +166,17 @@ export class WhatsappWebSessionSupervisor {
             { jobId: incomingMessageJobId(held.target.accountJid, payload.messageId) },
           )
         },
+        onMessageStatus: async (status) => {
+          if (this.held.get(held.target.id) !== held || held.generation !== generation || this.stopped) return
+          await enqueueIntegrationJob({
+            type: IntegrationJobAction.messageStatus,
+            data: {
+              integrationType: "whatsappWeb",
+              integrationIdentifier: held.target.accountJid,
+              payload: { ...status, timestamp: Date.now() },
+            },
+          }, { jobId: `whatsapp-web-status-${held.target.accountJid}-${status.messageId}-${status.status}`.replaceAll(":", "-") })
+        },
         onError: async (error) => {
           logger.error({ err: normalizeError(error), integrationId: held.target.id }, "WhatsApp Web auth persistence failed")
           await integrationWhatsappWebService.markSocketError({ id: held.target.id, workspaceId: held.target.workspaceId, error: error.message }).catch(() => undefined)
