@@ -62,10 +62,20 @@ class IntegrationWhatsappWebService extends BaseService {
   /** Finalizes a successful QR login and creates Inbox, encrypted auth and Connection atomically. */
   async createFromQr(input: {
     workspaceId: string; ownerId: string; actorUserId: string; integrationId: string
+    existingIntegrationId?: string
     accountJid: string; auth: EncryptedData; profile: WhatsappWebProfile
   }): Promise<{ integrationId: string; inboxId: string }> {
     const integrationId = input.integrationId
     const encryptedAuth = input.auth
+    if (input.existingIntegrationId) {
+      await this.reconnectFromQr({
+        id: input.existingIntegrationId, workspaceId: input.workspaceId,
+        ownerId: input.ownerId, auth: encryptedAuth, profile: input.profile,
+      })
+      const existing = await this.findForWorker({ id: input.existingIntegrationId, workspaceId: input.workspaceId })
+      if (existing.accountJid !== input.accountJid) throw notFoundException("WhatsApp Web account identity changed during reconnect")
+      return { integrationId: existing.id, inboxId: existing.inboxId }
+    }
     const quotaConsumption: ConnectionQuotaConsumption = { consumed: false, workspaceUsageIncremented: false }
     try {
       return await withQuotaCompensation(
@@ -111,11 +121,9 @@ class IntegrationWhatsappWebService extends BaseService {
       )
     } catch (error) {
       if (isUniqueViolationError(error, ACCOUNT_JID_UNIQUE_CONSTRAINT)) {
-        const existing = await db.query.integrationWhatsappWebModel.findFirst({ where: { accountJid: input.accountJid } })
-        if (existing?.workspaceId === input.workspaceId) {
-          await this.reconnectFromQr({ id: existing.id, workspaceId: input.workspaceId, ownerId: input.ownerId, auth: input.auth, profile: input.profile })
-          return { integrationId: existing.id, inboxId: existing.inboxId }
-        }
+        // A new QR session has a different AAD identity. Never attach its
+        // ciphertext to an existing account row; explicit re-pairing carries
+        // existingIntegrationId and is handled above.
         throw channelDuplicatedException()
       }
       throw error
