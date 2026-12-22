@@ -1,4 +1,5 @@
 import {
+  contactService,
   integrationWhatsappWebService,
   workspaceMemberService,
 } from "@chatbotx.io/business"
@@ -8,6 +9,7 @@ import { createWhatsappWebAuthState, startWhatsappWebSession } from "@chatbotx.i
 import { normalizeError } from "universal-error-normalizer"
 import { enqueueIntegrationJob, IntegrationJobAction } from "@chatbotx.io/worker-config"
 import { logger } from "../lib/logger"
+import { env } from "../env"
 
 export const WHATSAPP_WEB_LEASE_TTL_SECONDS = 60
 export const WHATSAPP_WEB_SUPERVISOR_INTERVAL_MS = 20_000
@@ -40,6 +42,7 @@ export class WhatsappWebSessionSupervisor {
   async sendText(input: {
     requestId: string
     workspaceId: string
+    contactId: string
     accountJid: string
     recipientJid: string
     text: string
@@ -48,6 +51,10 @@ export class WhatsappWebSessionSupervisor {
     const cached = await distributedStore.get<{ messageId: string }>(SEND_RESULT_KEY(input.requestId))
     if (cached) return cached
     if (Date.now() >= input.expiresAt) throw new Error("WhatsApp Web send request expired before dispatch")
+
+    const contact = await contactService.findById({ workspaceId: input.workspaceId, id: input.contactId })
+    if (!contact) throw new Error("WhatsApp Web recipient contact no longer exists in this workspace")
+    if (contact.blockedAt) throw new Error("WhatsApp Web send blocked because this contact is blocked")
 
     const held = [...this.held.values()].find((item) =>
       item.target.workspaceId === input.workspaceId &&
@@ -74,6 +81,16 @@ export class WhatsappWebSessionSupervisor {
       if (previous) return previous
       throw new Error("WhatsApp Web send outcome is unknown; duplicate dispatch was blocked")
     }
+
+    // Reserve a cross-worker send slot for this account. The shared Redis
+    // timeline keeps concurrent workers from bursting messages simultaneously.
+    const sendAt = await distributedStore.reserveTimeWindow(
+      `whatsapp-web:send-rate:${held.target.id}`,
+      env.WHATSAPP_WEB_MIN_SEND_INTERVAL_MS,
+    )
+    const waitMs = sendAt - Date.now()
+    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs))
+    if (Date.now() >= input.expiresAt) throw new Error("WhatsApp Web send request expired while waiting for the account rate limit")
 
     const result = await held.handle.socket.sendMessage(input.recipientJid, { text: input.text })
     const messageId = result?.key?.id
