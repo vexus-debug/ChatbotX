@@ -14,5 +14,6 @@ export async function maintainMessagePartitions(): Promise<void> {
     )
   } catch (err) {
     logger.error({ err }, "[maintainMessagePartitions] failed")
+    throw err
   }
 }
