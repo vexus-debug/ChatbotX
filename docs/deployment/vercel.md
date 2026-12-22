@@ -67,11 +67,11 @@ Do not attempt to run `worker all`, the realtime gateway, or the JavaScript exec
 
 - The Builder config allows 21 MB for Next.js proxy/server-action request bodies. This is a Next.js buffering/parser setting; it does not raise Vercel's ingress limit.
 
-The connected Vercel team currently uses the Hobby plan, whose Functions accept request bodies up to 4.5 MB. The app's Facebook Marketing Messages audience import currently sends a File through a Server Action and allows files up to 20 MiB. That path therefore cannot preserve its advertised maximum on this Hobby deployment.
+The connected Vercel team currently uses the Hobby plan, whose Functions accept request bodies up to 4.5 MB. The original Facebook Marketing Messages audience import sent a File through a Server Action and could not preserve its 20 MiB limit on this plan. The Phase 3C branch now replaces that path with a direct-to-private-S3 upload; file bytes no longer pass through Vercel ingress.
 
 Vercel has a 20 MiB request-body Public Beta for eligible Node.js functions on Pro/Enterprise with Fluid Compute, Performance (4 GB) memory, and `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1`. The 20 MiB cap applies to the complete request body, including multipart framing, so it still cannot carry a full 20 MiB file plus overhead.
 
-Do not silently lower the app's existing 20 MiB limit. Before claiming full Vercel compatibility, move this audience import to a direct-to-private-S3 upload flow: authorize the upload server-side, issue a short-lived scoped upload URL, verify the staged object's size/type/ownership on the server, parse and hash it server-side, then delete the staged object on success, failure, and expiry. The current generic presigned-upload endpoint is not automatically suitable: its existing namespace and File lifecycle were designed for other upload types, and the audience file contains personal data. Do not use a public-read object path for it.
+Do not silently lower the app's existing 20 MiB limit. The Phase 3C source change adds a workspace-scoped TemporaryFile purpose, a short-lived private presigned PUT, server-side size/ETag verification, IfMatch reads, and the existing late-PUT-aware cleanup. Audience create/append remains synchronous and outside the ordinary worker retry path so uncertain Meta outcomes are never replayed. Build, typecheck, and end-to-end validation are still required before claiming full Vercel compatibility.
 
 Other existing large-file uploads already use the presigned S3 flow and should remain direct-to-storage rather than proxying bytes through Vercel.
 - Vercel Functions have a read-only filesystem apart from temporary `/tmp` storage. Do not rely on persistent local files.
@@ -88,10 +88,10 @@ Other existing large-file uploads already use the presigned S3 flow and should r
 - [ ] Queue-backed features work while Worker services remain continuously available on the container host.
 - [ ] Realtime connections and executor calls reach their private/persistent services.
 - [ ] Standard uploads succeed without Vercel 413 responses.
-- [ ] Facebook audience import preserves its 20 MiB file limit through an authorized private-storage staging flow; verify object ownership, size/type, parsing, cleanup and expiry. (Known blocker on the current Hobby plan until implemented.)
+- [ ] Facebook audience import preserves its 20 MiB file limit through the Phase 3C private-storage staging flow; build and verify object ownership, size/type, parsing, cleanup, expiry and uncertain-outcome handling.
 - [ ] Production and Preview use separate secrets and data resources.
 - [ ] No database migration or production deployment is run as part of this phase.
 
 ## Current status
 
-Source-level Vercel preparation only. No Vercel project settings, credentials, deployment, Supabase schema or live data have been changed. Runtime/build validation still requires a local checkout or a Vercel Preview environment with the required variables and services configured.
+Phase 3A/3B source preparation and Phase 3C audience staging implementation are on the feature branch. No Vercel project settings, credentials, deployment, live Supabase schema or live data have been changed. Runtime/build validation is still outstanding.
