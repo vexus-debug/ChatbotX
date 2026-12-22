@@ -46,14 +46,14 @@ export type InsertBotMessageEventRow = EventBusMessageMetadata & {
 type BotStatsGranularity = "minute" | "hour" | "day"
 
 /**
- * Hour reads come from the hourly cagg, which has no inbox (and no channel);
+ * Hour reads come from the hourly rollup view, which has no inbox (and no channel);
  * a filtered hour read buckets the raw table instead.
  */
 const readsHourlyCagg = (
   props: FilteredTimeRangeQuery & { granularity: BotStatsGranularity },
 ): boolean => props.granularity === "hour" && !hasAnalyticsFilter(props)
 
-/** Bucket of the raw-table read: hourly when it stands in for the cagg. */
+/** Bucket of the raw-table read: hourly when it stands in for the hourly rollup view. */
 const rawBucket = (granularity: BotStatsGranularity) =>
   granularity === "hour" ? sql`'1 hour'` : sql`'1 minute'`
 
@@ -127,7 +127,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     if (granularity === "day" && shouldUseMonthlyGranularity(props)) {
       const result = await db.execute<Record<string, unknown>>(sql`
         SELECT
-          time_bucket('1 month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+          date_trunc('month', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
           "result",
           "responseType",
           "aiProvider",
@@ -153,7 +153,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       const query = shouldUseCagg(props)
         ? sql`
             SELECT
-              time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
               "result",
               "responseType",
               "aiProvider",
@@ -168,7 +168,7 @@ export class BotMessageStatsRepository extends BaseRepository {
           `
         : sql`
             SELECT
-              time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
               "result",
               "responseType",
               "aiProvider",
@@ -194,7 +194,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     if (readsHourlyCagg(props)) {
       const result = await db.execute<Record<string, unknown>>(sql`
         SELECT
-          time_bucket('1 hour', bucket) AS bucket,
+          date_bin('1 hour', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
           "result",
           "responseType",
           "aiProvider",
@@ -213,7 +213,7 @@ export class BotMessageStatsRepository extends BaseRepository {
 
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket(${rawBucket(granularity)}, "occurredAt") AS bucket,
+        date_bin(${rawBucket(granularity)}, "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
         "result",
         "responseType",
         "aiProvider",
@@ -242,7 +242,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       const query = shouldUseCagg(props)
         ? sql`
             SELECT
-              time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
               "hasResponse",
               "responseType",
               SUM(count)::int AS count
@@ -256,7 +256,7 @@ export class BotMessageStatsRepository extends BaseRepository {
           `
         : sql`
             SELECT
-              time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
               "hasResponse",
               "responseType",
               COUNT(*)::int AS count
@@ -291,7 +291,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     if (readsHourlyCagg(props)) {
       const result = await db.execute<Record<string, unknown>>(sql`
         SELECT
-          time_bucket('1 hour', bucket) AS bucket,
+          date_bin('1 hour', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
           "hasResponse",
           "responseType",
           SUM(count)::int AS count
@@ -323,7 +323,7 @@ export class BotMessageStatsRepository extends BaseRepository {
 
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket(${rawBucket(granularity)}, "occurredAt") AS bucket,
+        date_bin(${rawBucket(granularity)}, "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
         "hasResponse",
         "responseType",
         COUNT(*)::int AS count
@@ -365,7 +365,7 @@ export class BotMessageStatsRepository extends BaseRepository {
       const query = shouldUseCagg(props)
         ? sql`
             SELECT
-              time_bucket('1 day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
               "responseType",
               "result",
               "aiProvider",
@@ -380,7 +380,7 @@ export class BotMessageStatsRepository extends BaseRepository {
           `
         : sql`
             SELECT
-              time_bucket('1 day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
+              date_trunc('day', "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC') AS bucket,
               "responseType",
               "result",
               "aiProvider",
@@ -425,7 +425,7 @@ export class BotMessageStatsRepository extends BaseRepository {
     if (readsHourlyCagg(props)) {
       const result = await db.execute<Record<string, unknown>>(sql`
         SELECT
-          time_bucket('1 hour', bucket) AS bucket,
+          date_bin('1 hour', bucket, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
           "responseType",
           "result",
           "aiProvider",
@@ -448,7 +448,7 @@ export class BotMessageStatsRepository extends BaseRepository {
 
     const result = await db.execute<Record<string, unknown>>(sql`
       SELECT
-        time_bucket(${rawBucket(granularity)}, "occurredAt") AS bucket,
+        date_bin(${rawBucket(granularity)}, "occurredAt", TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
         "responseType",
         "result",
         "aiProvider",
