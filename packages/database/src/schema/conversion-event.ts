@@ -73,8 +73,8 @@ export const conversionEventModel = pgTable(
     // `COLLATE "C"` in the migration (the hand-written part of
     // 20261203050120): drizzle-kit rc.6 has no Postgres collation support, so the
     // schema cannot say it, and the drift check does not see it. The collation
-    // makes the keyset order `(occurredAt, id)` the same in the index, in the
-    // compressed `orderby` and in the JavaScript merge of the working-table rows;
+    // makes the keyset order `(occurredAt, id)` the same in the index and in
+    // the JavaScript merge of the working-table rows;
     // `conversion-read-repositories.test.ts` asserts the column's collation.
     id: text().notNull(),
     occurredAt: timestamp(timestampConfig).notNull(),
