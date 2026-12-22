@@ -30,10 +30,12 @@ Configure values in Vercel Project Settings Ã¢ÂÂ Environment Variables. 
 | `NEXT_PUBLIC_EDITION` | Set to `community` for this MIT/community deployment. Do not enable commercial editions or commercial-only code. |
 | `DATABASE_URL` | Supabase PostgreSQL connection string. Use the Supavisor transaction pooler for Builder/serverless traffic; require TLS. |
 | `DATABASE_POOL_MAX` | Set to `1` per warm Vercel function instance initially; validate aggregate connections under expected concurrency. |
-| `REDIS_URL` | Reachable managed Redis endpoint for queues/cache access. Vercel does not host Redis. |\n| `REALTIME_BROADCAST_SECRET` | Shared secret (at least 32 characters) used to authenticate realtime presence/broadcast operations. Set the matching value on the realtime service. |
+| `REDIS_URL` | Reachable managed Redis endpoint for queues/cache access. Vercel does not host Redis. |
+| `REALTIME_BROADCAST_SECRET` | Shared secret (at least 32 characters) used to authenticate realtime presence/broadcast operations. Set the matching value on the realtime service. |
 | `ENCRYPTION_KEY` | Unique 32-byte hex key for application secrets at rest. |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT` | Existing S3-compatible object storage configuration. Keep public and private object ACL semantics intact. |
-| `SMTP_SERVER` | Production SMTP URL. The code has a localhost development default; override it in hosted environments. |\n| `SMTP_FROM` | Required sender identity/address used for outgoing mail. |
+| `SMTP_SERVER` | Production SMTP URL. The code has a localhost development default; override it in hosted environments. |
+| `SMTP_FROM` | Required sender identity/address used for outgoing mail. |
 | `NEXT_PUBLIC_STORAGE_URL` | Public storage origin if it differs from the default Builder `/storage` route. |
 
 The exact required variables are also validated by the application schemas in `apps/builder/src/env.ts` and the shared database, mail and realtime key schemas. Use the root `.env.example` as the inventory, not as a source of production values. It contains development placeholders; never copy its sample secrets into Vercel.
@@ -63,7 +65,15 @@ Do not attempt to run `worker all`, the realtime gateway, or the JavaScript exec
 
 ## Vercel-specific limits to validate
 
-- The Builder config allows 21 MB for Next.js proxy/server-action request bodies. Vercel Functions default to 4.5 MB. A 20 MiB request-body Public Beta exists for eligible Node.js functions on Pro/Enterprise with Fluid Compute, Performance (4 GB) memory, and `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1`. This project setting is not a substitute for end-to-end upload testing; multipart overhead can exceed the limit. Prefer the existing presigned S3 upload flow for large files.
+- The Builder config allows 21 MB for Next.js proxy/server-action request bodies. This is a Next.js buffering/parser setting; it does not raise Vercel's ingress limit.
+
+The connected Vercel team currently uses the Hobby plan, whose Functions accept request bodies up to 4.5 MB. The app's Facebook Marketing Messages audience import currently sends a File through a Server Action and allows files up to 20 MiB. That path therefore cannot preserve its advertised maximum on this Hobby deployment.
+
+Vercel has a 20 MiB request-body Public Beta for eligible Node.js functions on Pro/Enterprise with Fluid Compute, Performance (4 GB) memory, and `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1`. The 20 MiB cap applies to the complete request body, including multipart framing, so it still cannot carry a full 20 MiB file plus overhead.
+
+Do not silently lower the app's existing 20 MiB limit. Before claiming full Vercel compatibility, move this audience import to a direct-to-private-S3 upload flow: authorize the upload server-side, issue a short-lived scoped upload URL, verify the staged object's size/type/ownership on the server, parse and hash it server-side, then delete the staged object on success, failure, and expiry. The current generic presigned-upload endpoint is not automatically suitable: its existing namespace and File lifecycle were designed for other upload types, and the audience file contains personal data. Do not use a public-read object path for it.
+
+Other existing large-file uploads already use the presigned S3 flow and should remain direct-to-storage rather than proxying bytes through Vercel.
 - Vercel Functions have a read-only filesystem apart from temporary `/tmp` storage. Do not rely on persistent local files.
 - Check function duration, memory, bundle size, response-size and region limits against real routes and payloads. Place functions in a region with low latency to the Supabase project.
 - `output: "standalone"` and the existing tracing configuration are retained for the Docker deployment. Verify the actual Vercel build output and traced workspace dependencies before treating the deployment as ready.
@@ -77,7 +87,8 @@ Do not attempt to run `worker all`, the realtime gateway, or the JavaScript exec
 - [ ] Builder can reach Redis and S3-compatible storage; public/private media access remains correct.
 - [ ] Queue-backed features work while Worker services remain continuously available on the container host.
 - [ ] Realtime connections and executor calls reach their private/persistent services.
-- [ ] Standard uploads succeed without Vercel 413 responses.\n- [ ] Facebook audience import preserves its 20 MiB file limit through an authorized private-storage staging flow; verify object ownership, size/type, parsing, cleanup and expiry. (Known blocker on the current Hobby plan until implemented.)
+- [ ] Standard uploads succeed without Vercel 413 responses.
+- [ ] Facebook audience import preserves its 20 MiB file limit through an authorized private-storage staging flow; verify object ownership, size/type, parsing, cleanup and expiry. (Known blocker on the current Hobby plan until implemented.)
 - [ ] Production and Preview use separate secrets and data resources.
 - [ ] No database migration or production deployment is run as part of this phase.
 
