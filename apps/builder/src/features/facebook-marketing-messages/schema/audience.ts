@@ -56,3 +56,28 @@ export const uploadMoreAudienceSchema = z.object({
 export type UploadMoreAudienceInput = z.infer<typeof uploadMoreAudienceSchema>
 
 export const deleteAudienceSchema = z.object({ id: z.string().trim().min(1) })
+
+/** Metadata-only presign request; file bytes are sent directly to private S3. */
+export const createAudienceUploadSchema = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("create"),
+    adAccountId: z.string().trim().min(1),
+    pageId: z.string().trim().min(1),
+    name: z.string().trim().min(1).max(AUDIENCE_NAME_MAX),
+    description: z.string().trim().max(AUDIENCE_DESCRIPTION_MAX).optional(),
+    fileName: z.string().trim().min(1).max(255),
+    sizeBytes: z.number().int().min(1).max(AUDIENCE_MAX_FILE_BYTES),
+    mimeType: z.string().max(128),
+  }),
+  z.object({
+    mode: z.literal("append"),
+    id: z.string().trim().min(1),
+    fileName: z.string().trim().min(1).max(255),
+    sizeBytes: z.number().int().min(1).max(AUDIENCE_MAX_FILE_BYTES),
+    mimeType: z.string().max(128),
+  }),
+])
+
+export const completeAudienceUploadSchema = z.object({
+  uploadId: z.string().trim().min(1),
+})
