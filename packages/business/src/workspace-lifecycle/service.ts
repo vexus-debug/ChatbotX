@@ -136,10 +136,10 @@ const HEAVY_PURGE_BATCH_SIZES: Partial<
   Conversation: 1000,
 }
 const INTER_CHUNK_DELAY_MS = 100
-const HYPERTABLE_CONVERSATION_BATCH_SIZE = 10
+const PARTITIONED_CONVERSATION_BATCH_SIZE = 10
 const HEAVY_PURGE_MAX_BATCHES_PER_TABLE = 2000
-const HYPERTABLE_MAX_CONVERSATION_BATCHES = 1000
-const ANALYTICS_HYPERTABLE_MAX_SLICES = 1000
+const PARTITIONED_MAX_CONVERSATION_BATCHES = 1000
+const ANALYTICS_EVENT_MAX_SLICES = 1000
 const ANALYTICS_SLICE_MS = 24 * 60 * 60 * 1000
 const MIN_ANALYTICS_SLICE_MS = 60 * 1000
 
@@ -337,7 +337,7 @@ class WorkspaceLifecycleService extends BaseService {
       props.workspaceId,
       props.deadlineAt,
     )
-    totalDeleted += await this.deleteWorkspaceHypertableRows(
+    totalDeleted += await this.deleteWorkspacePartitionedRows(
       props.workspaceId,
       props.deadlineAt,
     )
@@ -413,7 +413,6 @@ class WorkspaceLifecycleService extends BaseService {
         case "partitioned":
         case "contactInboxPost":
         case "leaderboard":
-        case "hypertable":
           // These stages are drained by their specialized purge handlers.
           continue
         case "ctid":
@@ -461,7 +460,7 @@ class WorkspaceLifecycleService extends BaseService {
     let deleted = 0
     for (const table of WORKSPACE_ANALYTICS_EVENT_TABLES) {
       let sliceMs = ANALYTICS_SLICE_MS
-      for (let batch = 0; batch < ANALYTICS_HYPERTABLE_MAX_SLICES; batch += 1) {
+      for (let batch = 0; batch < ANALYTICS_EVENT_MAX_SLICES; batch += 1) {
         assertPurgeDeadline(deadlineAt, workspaceId, table)
         const from = await workspacePurgeRepository.findNextAnalyticsRowAt(
           table,
@@ -504,7 +503,7 @@ class WorkspaceLifecycleService extends BaseService {
     return deleted
   }
 
-  private async deleteWorkspaceHypertableRows(
+  private async deleteWorkspacePartitionedRows(
     workspaceId: string,
     deadlineAt: number,
   ): Promise<number> {
@@ -516,15 +515,15 @@ class WorkspaceLifecycleService extends BaseService {
           deletedFromTable += count
           await pause(INTER_CHUNK_DELAY_MS)
         },
-        batchSize: HYPERTABLE_CONVERSATION_BATCH_SIZE,
+        batchSize: PARTITIONED_CONVERSATION_BATCH_SIZE,
         deadlineAt,
-        maxBatches: HYPERTABLE_MAX_CONVERSATION_BATCHES,
+        maxBatches: PARTITIONED_MAX_CONVERSATION_BATCHES,
         runBatch: async (tx) => {
           const conversationIds =
             await workspacePurgeRepository.listMessageConversationPage(
               table,
               workspaceId,
-              HYPERTABLE_CONVERSATION_BATCH_SIZE,
+              PARTITIONED_CONVERSATION_BATCH_SIZE,
               tx,
             )
           const count =
