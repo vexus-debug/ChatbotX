@@ -1,14 +1,21 @@
 import { and, db, eq, inArray, isUniqueViolationError } from "@chatbotx.io/database/client"
+import { distributedStore } from "@chatbotx.io/redis"
 import { ACTIVE_CONNECTION_STATUSES, integrationTypes } from "@chatbotx.io/database/partials"
 import { connectionModel, inboxModel, integrationWhatsappWebModel } from "@chatbotx.io/database/schema"
 import type { IntegrationWhatsappWebModel } from "@chatbotx.io/database/types"
 import type { EncryptedData } from "@chatbotx.io/encryption"
+import { z } from "zod"
 import { BaseService } from "../base.service"
 import { withQuotaCompensation, type ConnectionQuotaConsumption } from "../connection"
 import { connectionStateService } from "../connection/state-service"
 import { channelDuplicatedException, notFoundException } from "../errors"
 import { inboxService } from "../inbox/service"
 
+const RUNTIME_SETTINGS_TTL_SECONDS = 60 * 60 * 24 * 365 * 10
+const runtimeSettingsKey = (workspaceId: string) => `whatsapp-web:runtime:${workspaceId}`
+export type WhatsappWebRuntimeSettings = { paused: boolean; startTime: string; endTime: string; timezone: string }
+const DEFAULT_RUNTIME_SETTINGS: WhatsappWebRuntimeSettings = { paused: false, startTime: "00:00", endTime: "23:59", timezone: "UTC" }
+const runtimeSettingsSchema = z.object({ paused: z.boolean(), startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), timezone: z.string().min(1).max(100) })
 const ACCOUNT_JID_UNIQUE_CONSTRAINT = "IntegrationWhatsappWeb_accountJid_key"
 const byIdInWorkspace = (input: { id: string; workspaceId: string }) =>
   and(eq(integrationWhatsappWebModel.id, input.id), eq(integrationWhatsappWebModel.workspaceId, input.workspaceId))
@@ -20,6 +27,19 @@ export type WhatsappWebAccount = Pick<IntegrationWhatsappWebModel,
 
 /** Workspace-scoped business boundary for QR-connected WhatsApp Web accounts. The auth store owns encryption and uses `whatsappWeb:${integrationId}` as AAD. */
 class IntegrationWhatsappWebService extends BaseService {
+  async getRuntimeSettings(input: { workspaceId: string }): Promise<WhatsappWebRuntimeSettings> {
+    const stored = await distributedStore.get<unknown>(runtimeSettingsKey(input.workspaceId))
+    const parsed = runtimeSettingsSchema.safeParse(stored)
+    return parsed.success ? parsed.data : DEFAULT_RUNTIME_SETTINGS
+  }
+
+  async updateRuntimeSettings(input: { workspaceId: string; settings: WhatsappWebRuntimeSettings }): Promise<WhatsappWebRuntimeSettings> {
+    const settings = runtimeSettingsSchema.parse(input.settings)
+    try { new Intl.DateTimeFormat("en", { timeZone: settings.timezone }) } catch { throw new Error("Invalid WhatsApp Web operating-hours timezone") }
+    await distributedStore.put(runtimeSettingsKey(input.workspaceId), settings, RUNTIME_SETTINGS_TTL_SECONDS)
+    return settings
+  }
+
   async listByWorkspace(input: { workspaceId: string }): Promise<WhatsappWebAccount[]> {
     const rows = await db.select({
       id: integrationWhatsappWebModel.id,
