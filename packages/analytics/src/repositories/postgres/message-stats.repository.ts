@@ -11,7 +11,7 @@ import { buildEventFilter } from "../../lib/event-filter"
 import {
   fillDailyMessageStats,
   fillMessageStatsMonthlySeries,
-  shouldUseCagg,
+  shouldUseHourlyRollup,
   shouldUseMonthlyGranularity,
 } from "../../lib/time-series"
 import type {
@@ -207,7 +207,7 @@ export class MessageStatsRepository extends BaseRepository {
           )})`
         : sql``
 
-    const query = shouldUseCagg(props)
+    const query = shouldUseHourlyRollup(props)
       ? sql`
           SELECT
             date_trunc('day', bucket AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
@@ -318,7 +318,7 @@ export class MessageStatsRepository extends BaseRepository {
     const interval = useMonth ? "1 month" : "1 day"
 
     const query =
-      useMonth || !shouldUseCagg(props)
+      useMonth || !shouldUseHourlyRollup(props)
         ? sql`
             SELECT
               date_trunc(${useMonth ? sql`'month'` : sql`'day'`}, "occurredAt" AT TIME ZONE ${resolvedTimezone(timezone)} AT TIME ZONE 'UTC', 'UTC') AS bucket,
