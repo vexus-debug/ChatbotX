@@ -159,7 +159,7 @@ describe("bot message stats — filtered hour reads", () => {
   ] as const)("%s buckets the raw table by hour when filtered", async (method) => {
     await repository[method]({ ...recent, granularity: "hour", ...filter })
     expect(lastQuery().text).toContain('FROM "AnalyticsBotMessageEvent"')
-    expect(lastQuery().text).toContain("time_bucket('1 hour'")
+    expect(lastQuery().text).toContain("date_bin('1 hour'")
     expect(lastQuery().text).toContain(FILTER_SQL)
 
     await repository[method]({ ...recent, granularity: "hour" })
