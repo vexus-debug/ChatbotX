@@ -181,6 +181,7 @@ export const createTemporaryFile = async <TTarget>(
     nextActionAt: new Date(now + policy.uploadAllowanceMs),
     destinationScopeKey: destination.scopeKey(target),
     destinationName,
+    metadata: input.metadata,
   })
   return { id, uploadUrl, expiresAt, maxBytes: destination.maxBytes }
 }
